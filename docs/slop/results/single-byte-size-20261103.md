@@ -40,9 +40,9 @@ Headlines (the machine and method follow):
    pays 5-20% against origin/main, still 1.8x encoding_rs or more (section
    5).
 4. Gates on the final code: `just ci`, `just oracle 20000`, `just fuzz
-600`, a fuzz of the 31 single-byte encodings and x-user-defined on
+   600`, a fuzz of the 31 single-byte encodings and x-user-defined on
    `-Dcpu=x86_64_v3` and `-Dcpu=x86_64` builds, all exit 0; `rg
-setRuntimeSafety src` empty (section 7).
+   setRuntimeSafety src` empty (section 7).
 
 ## Machine
 
@@ -68,8 +68,8 @@ test-aarch64` runs the NEON paths under qemu), only its sizes.
   `dispatch_options` (a local edit, not committed).
 - Speed: `bench/` built with `zig build -Dcpu=<level>` into one
   `bench-<arm>` per arm, then `BENCHTIME_MS=20 just arms='...'
-bench-compare 3 '^[A-Za-z0-9]+/(<the 31 single-byte encodings and
-x-user-defined>)/'`: 5,456 rows (the four operations, eight shapes,
+  bench-compare 3 '^[A-Za-z0-9]+/(<the 31 single-byte encodings and
+  x-user-defined>)/'`: 5,456 rows (the four operations, eight shapes,
   and sizes 16 to 65,536), 3 rounds after a sizing round, each arm a
   `bench-<arm> serve` pinned to core 3 (`taskset`), every arm timing a row
   back to back in an order that rotates from row to row and round to
@@ -88,7 +88,7 @@ x-user-defined>)/'`: 5,456 rows (the four operations, eight shapes,
     share the L3 and memory with core 3; every arm saw the same load, rows
     interleaved).
 - Placement of the baseline lookup: `bench-<arm>_<n>` with `jmp 1f;
-.skip n, 0xcc; 1:` at the start of the harness's row function for n =
+  .skip n, 0xcc; 1:` at the start of the harness's row function for n =
   0, 16, 32, 48 (the method of single-byte-20261102.md), 372 rows
   (DecodeUtf16, `csv`, `mixed`, `web`, `nonascii`, 256 to 65,536 bytes),
   3 rounds.

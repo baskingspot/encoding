@@ -81,7 +81,7 @@ every buffer.
   scalar value" do. `docs/slop/adding-an-encoding.md` is the family
   contract behind both.
 - One-call conversions (`src/convert.zig`): `decodeToUtf8(D, enc, src,
-dst, options)`, `decodeToUtf16`, `encodeFromUtf8(E, ...)`, and
+  dst, options)`, `decodeToUtf16`, `encodeFromUtf8(E, ...)`, and
   `encodeFromUtf16`, with the decoder or encoder type first so a
   `DecoderFor` caller links only its set and passes its options. They
   return `Decoded(Unit)` (`text`, `encoding`, and in fatal mode
