@@ -97,12 +97,12 @@ pub const Decoder = struct {
     /// Bytes of a sequence that earlier calls' input cut off, or that an
     /// error restored after output ran out: the standard's gb18030 first,
     /// second, and third, and the bytes it restores.
-    held: [3]u8 = undefined,
-    held_len: u8 = 0,
+    held: [3]u8,
+    held_len: u8,
 
     pub fn init(e: Encoding) Decoder {
         _ = e;
-        return .{};
+        return .{ .held = undefined, .held_len = 0 };
     }
 
     pub fn decode(
@@ -343,7 +343,7 @@ pub const Encoder = struct {
                     o += n;
                     continue;
                 }
-                if (o == dst.len) return .{ .status = .output_full, .read = i, .written = o };
+                if (o == dst.len) return EncodeResult.init(.output_full, i, o);
                 dst[o] = @intCast(c);
                 i += 1;
                 o += 1;
@@ -354,7 +354,7 @@ pub const Encoder = struct {
             // standard's earlier steps applies to one, except GBK's U+20AC.
             if (!(e.gbk and s.cp == 0x20AC)) {
                 if (index.encode(@intCast(s.cp))) |pointer| {
-                    if (dst.len - o < 2) return .{ .status = .output_full, .read = i, .written = o };
+                    if (dst.len - o < 2) return EncodeResult.init(.output_full, i, o);
                     dst[o..][0..2].* = twoBytes(pointer);
                     i += s.len;
                     o += 2;
@@ -366,7 +366,7 @@ pub const Encoder = struct {
             i = at.i;
             o = at.o;
         }
-        return .{ .status = .input_empty, .read = i, .written = o };
+        return EncodeResult.init(.input_empty, i, o);
     }
 
     const Pos = struct { i: usize, o: usize };
@@ -387,7 +387,7 @@ pub const Encoder = struct {
         const o = at.o;
         const cp: u21 = @intCast(s.cp);
         if (e.lookup(cp)) |out| {
-            if (dst.len - o < out.len) return .{ .status = .output_full, .read = i, .written = o };
+            if (dst.len - o < out.len) return EncodeResult.init(.output_full, i, o);
             @memcpy(dst[o..][0..out.len], out.b[0..out.len]);
             at.o += out.len;
         } else {
@@ -397,7 +397,7 @@ pub const Encoder = struct {
                 .written = o,
                 .unmappable = cp,
             };
-            at.o += codec.putNcr(dst, o, cp) orelse return .{ .status = .output_full, .read = i, .written = o };
+            at.o += codec.putNcr(dst, o, cp) orelse return EncodeResult.init(.output_full, i, o);
         }
         at.i += s.len;
         return null;

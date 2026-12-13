@@ -33,6 +33,9 @@
 //! of its languages cheaper, which decides short or ambiguous input.
 
 const std = @import("std");
+const testing = std.testing;
+const assert = std.debug.assert;
+const print = std.debug.print;
 const native_endian = @import("builtin").cpu.arch.endian();
 const Encoding = @import("encoding.zig").Encoding;
 const coder = @import("coder.zig");
@@ -50,6 +53,7 @@ pub const Guess = struct {
 };
 
 /// What else is known about the bytes.
+// ast-grep-ignore: public-struct-field-default -- options bag: a call site sets one hint
 pub const Hints = struct {
     /// The top-level domain they came from, such as `"jp"`, or a host
     /// name, whose last label is taken. ASCII case-insensitive. A country
@@ -153,24 +157,33 @@ pub fn DetectorWith(comptime tables: type) type {
         /// CJK one, in quarter bits: for a single-byte encoding, its
         /// group's pairs, to which each of the group's languages adds the
         /// cost of each class's characters, counted from `bytes`.
-        costs: [n_scored]u64 = @splat(0),
+        costs: [n_scored]u64,
         /// How many times each byte from 0x80 was fed.
-        bytes: [128]u32 = @splat(0),
+        bytes: [128]u32,
         decoders: [decoded.len]Dec,
         /// Whether each decoder has read no malformed sequence.
-        alive: [decoded.len]bool = @splat(true),
+        alive: [decoded.len]bool,
         /// The class of the last character each scored CJK decoder wrote.
-        prev: [scored_cjk.len]Cjk = @splat(.space),
+        prev: [scored_cjk.len]Cjk,
         /// The code of the last byte fed (as in `maps`), for the pair it
         /// starts with the next.
-        last: u8 = classes.space,
+        last: u8,
         /// Characters outside ASCII the UTF-8 and ISO-2022-JP decoders
         /// wrote.
-        utf8_chars: u64 = 0,
-        iso_2022_jp_chars: u64 = 0,
+        utf8_chars: u64,
+        iso_2022_jp_chars: u64,
 
         pub fn init() Self {
-            var d: Self = .{ .decoders = undefined };
+            var d: Self = .{
+                .costs = @splat(0),
+                .bytes = @splat(0),
+                .decoders = undefined,
+                .alive = @splat(true),
+                .prev = @splat(.space),
+                .last = classes.space,
+                .utf8_chars = 0,
+                .iso_2022_jp_chars = 0,
+            };
             for (&d.decoders, decoded) |*dec, e| dec.* = .init(e, .{ .mode = .fatal, .bom = .keep });
             return d;
         }
@@ -303,7 +316,7 @@ pub fn DetectorWith(comptime tables: type) type {
         /// answer, such as a CJK encoding that met a malformed sequence,
         /// are left out. Never empty.
         pub fn guesses(d: *const Self, hints: Hints, out: []Guess) []Guess {
-            std.debug.assert(out.len > 0);
+            assert(out.len > 0);
             const hinted = Hinted.of(hints);
             const unit: f64 = classes.units_per_bit;
             // Each encoding's cost in bits: the probabilities of its
@@ -567,13 +580,11 @@ fn countNonAscii(units: []const u16) u64 {
     return n;
 }
 
-const testing = std.testing;
-
 /// `text` encoded in `e`, into `buf`.
 fn encodeForTest(comptime e: Encoding, text: []const u8, buf: []u8) []const u8 {
     var enc: coder.EncoderFor(&.{e}) = .init(e, .{});
     const r = enc.encodeFromUtf8(text, buf, true);
-    std.debug.assert(r.status == .input_empty);
+    assert(r.status == .input_empty);
     return buf[0..r.written];
 }
 
@@ -604,7 +615,7 @@ test "a sentence or two in each family's encodings" {
         d.feed(bytes);
         const g = d.guess(.{});
         testing.expectEqual(case[0], g.encoding) catch |err| {
-            std.debug.print("{s}: {s} {d}\n", .{ case[0].name(), g.encoding.name(), g.confidence });
+            print("{s}: {s} {d}\n", .{ case[0].name(), g.encoding.name(), g.confidence });
             return err;
         };
     }

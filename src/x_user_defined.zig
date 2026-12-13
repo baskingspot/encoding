@@ -8,6 +8,7 @@
 //! UTF-8 stages the UTF-16 for utf's `bmpToUtf8`, as single_byte.zig does.
 
 const std = @import("std");
+const testing = std.testing;
 const utf = @import("utf");
 const codec = @import("codec.zig");
 const Encoding = codec.Encoding;
@@ -184,7 +185,7 @@ pub const Encoder = struct {
             // One character: the one a block stopped at, or one of the
             // last, fewer than a block or than the room left.
             if (c < 0x80) {
-                if (o == dst.len) return .{ .status = .output_full, .read = i, .written = o };
+                if (o == dst.len) return EncodeResult.init(.output_full, i, o);
                 dst[o] = @intCast(c);
                 i += 1;
                 o += 1;
@@ -196,7 +197,7 @@ pub const Encoder = struct {
             if (Unit == u8 and c == 0xEF and src.len - i >= 3 and
                 src[i + 1] & 0xFE == 0x9E and src[i + 2] & 0xC0 == 0x80)
             {
-                if (o == dst.len) return .{ .status = .output_full, .read = i, .written = o };
+                if (o == dst.len) return EncodeResult.init(.output_full, i, o);
                 dst[o] = 0x80 | (src[i + 1] & 1) << 6 | (src[i + 2] & 0x3F);
                 i += 3;
                 o += 1;
@@ -204,7 +205,7 @@ pub const Encoder = struct {
             }
             const s = codec.read(Unit, src, i, 3);
             if (s.cp >= 0xF780 and s.cp <= 0xF7FF) {
-                if (o == dst.len) return .{ .status = .output_full, .read = i, .written = o };
+                if (o == dst.len) return EncodeResult.init(.output_full, i, o);
                 dst[o] = @truncate(s.cp);
                 o += 1;
             } else {
@@ -215,11 +216,11 @@ pub const Encoder = struct {
                     .unmappable = @intCast(s.cp),
                 };
                 o += codec.putNcr(dst, o, @intCast(s.cp)) orelse
-                    return .{ .status = .output_full, .read = i, .written = o };
+                    return EncodeResult.init(.output_full, i, o);
             }
             i += s.len;
         }
-        return .{ .status = .input_empty, .read = i, .written = o };
+        return EncodeResult.init(.input_empty, i, o);
     }
 
     pub fn maxLen(e: *const Encoder, comptime Unit: type, n: usize, mode: codec.EncoderMode) ?usize {
@@ -233,9 +234,9 @@ test "x-user-defined both ways" {
     var d = Decoder.init(.x_user_defined);
     var out: [8]u16 = undefined;
     const r = d.decode(u16, "a\x80\xff", &out, true, .fatal);
-    try std.testing.expectEqualSlices(u16, &.{ 'a', 0xF780, 0xF7FF }, out[0..r.written]);
+    try testing.expectEqualSlices(u16, &.{ 'a', 0xF780, 0xF7FF }, out[0..r.written]);
     var e = Encoder.init(.x_user_defined);
     var bytes: [16]u8 = undefined;
     const w = e.encode(u16, &.{ 'a', 0xF780, 0xF7FF, 0xF800 }, &bytes, true, .html);
-    try std.testing.expectEqualStrings("a\x80\xff&#63488;", bytes[0..w.written]);
+    try testing.expectEqualStrings("a\x80\xff&#63488;", bytes[0..w.written]);
 }

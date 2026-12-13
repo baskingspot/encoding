@@ -54,11 +54,11 @@ inline fn putIndex(comptime Unit: type, dst: []Unit, o: usize, cp: u32) usize {
 
 pub const Decoder = struct {
     /// The standard's Big5 leading, 0 for none.
-    lead: u8 = 0,
+    lead: u8,
 
     pub fn init(e: Encoding) Decoder {
         _ = e;
-        return .{};
+        return .{ .lead = 0 };
     }
 
     pub fn decode(
@@ -237,7 +237,7 @@ pub const Encoder = struct {
                     o += n;
                     continue;
                 }
-                if (o == dst.len) return .{ .status = .output_full, .read = i, .written = o };
+                if (o == dst.len) return EncodeResult.init(.output_full, i, o);
                 dst[o] = @intCast(c);
                 i += 1;
                 o += 1;
@@ -246,7 +246,7 @@ pub const Encoder = struct {
             const s = codec.read(Unit, src, i, 3);
             const cp: u21 = @intCast(s.cp);
             if (index.encode(cp)) |pointer| {
-                if (dst.len - o < 2) return .{ .status = .output_full, .read = i, .written = o };
+                if (dst.len - o < 2) return EncodeResult.init(.output_full, i, o);
                 const trail: u8 = @intCast(pointer % 157);
                 const offset: u8 = if (trail < 0x3F) 0x40 else 0x62;
                 dst[o..][0..2].* = .{ @intCast(pointer / 157 + 0x81), trail + offset };
@@ -260,10 +260,10 @@ pub const Encoder = struct {
                 .written = o,
                 .unmappable = cp,
             };
-            o += putNcr(dst, o, cp) orelse return .{ .status = .output_full, .read = i, .written = o };
+            o += putNcr(dst, o, cp) orelse return EncodeResult.init(.output_full, i, o);
             i += s.len;
         }
-        return .{ .status = .input_empty, .read = i, .written = o };
+        return EncodeResult.init(.input_empty, i, o);
     }
 
     pub fn maxLen(e: *const Encoder, comptime Unit: type, n: usize, mode: codec.EncoderMode) ?usize {

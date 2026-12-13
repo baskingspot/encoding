@@ -19,9 +19,10 @@
 const std = @import("std");
 const codec = @import("codec.zig");
 
-const Reader = std.Io.Reader;
-const Writer = std.Io.Writer;
-const Limit = std.Io.Limit;
+const Io = std.Io;
+const Reader = Io.Reader;
+const Writer = Io.Writer;
+const Limit = Io.Limit;
 
 /// A `std.Io.Reader`, `interface`, of UTF-8 decoded with a decoder of type
 /// `D` (`Decoder` or a `DecoderFor`) from the bytes `input` reads. Any
@@ -42,17 +43,17 @@ pub fn DecodingReader(comptime D: type) type {
         decoder: D,
         interface: Reader,
         /// The bytes of `input` decoded so far.
-        read: u64 = 0,
+        read: u64,
         /// Fatal mode: the offset in the input just past the first
         /// malformed sequence, once decoding has reached it; up to three
         /// bytes later when a read ended inside the sequence and the
         /// decoder held bytes it reads again.
-        malformed: ?u64 = null,
-        phase: Phase = .reading,
+        malformed: ?u64,
+        phase: Phase,
         /// Output decoded into a call's scratch space that did not fit the
         /// caller's: the rest of one character, given out first next time.
-        spill: [3]u8 = undefined,
-        spill_len: u8 = 0,
+        spill: [3]u8,
+        spill_len: u8,
 
         const Phase = enum(u8) { reading, input_ended, done, failed };
 
@@ -67,6 +68,11 @@ pub fn DecodingReader(comptime D: type) type {
                     .seek = 0,
                     .end = 0,
                 },
+                .read = 0,
+                .malformed = null,
+                .phase = .reading,
+                .spill = undefined,
+                .spill_len = 0,
             };
         }
 
@@ -176,10 +182,10 @@ pub fn EncodingWriter(comptime E: type) type {
         encoder: E,
         interface: Writer,
         /// The bytes of UTF-8 encoded so far.
-        written: u64 = 0,
+        written: u64,
         /// Fatal mode: the first character the encoding lacks, and the
         /// offset in the UTF-8 written just past it.
-        unmappable: ?Unmappable = null,
+        unmappable: ?Unmappable,
 
         pub const Unmappable = struct { code_point: u21, end: u64 };
 
@@ -192,6 +198,8 @@ pub fn EncodingWriter(comptime E: type) type {
                     .vtable = &.{ .drain = drain, .flush = flush },
                     .buffer = buffer,
                 },
+                .written = 0,
+                .unmappable = null,
             };
         }
 

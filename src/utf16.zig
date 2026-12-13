@@ -29,12 +29,12 @@ pub const Decoder = struct {
     /// The standard's "is UTF-16BE decoder".
     big_endian: bool,
     /// The standard's "UTF-16 leading byte".
-    lead_byte: ?u8 = null,
+    lead_byte: ?u8,
     /// The standard's "UTF-16 leading surrogate", 0 for null.
-    lead_surrogate: u16 = 0,
+    lead_surrogate: u16,
 
     pub fn init(e: Encoding) Decoder {
-        return .{ .big_endian = e == .utf_16be };
+        return .{ .big_endian = e == .utf_16be, .lead_byte = null, .lead_surrogate = 0 };
     }
 
     inline fn unitOf(d: *const Decoder, first: u8, second: u8) u16 {

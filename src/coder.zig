@@ -76,12 +76,14 @@ pub const DecoderBom = enum(u2) {
     keep,
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: a call site overrides one knob
 pub const DecoderOptions = struct {
     mode: codec.DecoderMode = .replacement,
     bom: DecoderBom = .sniff,
 };
 
 /// The options of a decoder whose set lacks one of `bom_encodings`.
+// ast-grep-ignore: public-struct-field-default -- options bag: a call site names its BOM choice
 pub const OptionsWithoutSniff = struct {
     mode: codec.DecoderMode = .replacement,
     /// `.remove`, the standard's "UTF-8 decode" and TextDecoder's default,
@@ -110,6 +112,7 @@ pub fn EncoderFor(comptime encodings: []const Encoding) type {
 
 const bom_set: Set = .initMany(&bom_encodings);
 
+// ast-grep-ignore: public-struct-field-default -- options bag: a call site overrides the mode
 pub const EncoderOptions = struct {
     mode: codec.EncoderMode = .html,
 };
@@ -296,8 +299,8 @@ pub fn Decoder(comptime set: Set) type {
         phase: Phase,
         /// Bytes held while the byte order mark is undecided, and then
         /// until the decoder has read them.
-        pending: [3]u8 = undefined,
-        pending_len: u8 = 0,
+        pending: [3]u8,
+        pending_len: u8,
         state: F.State,
 
         const Phase = enum(u8) { decoding, sniff, remove, replay };
@@ -317,7 +320,14 @@ pub fn Decoder(comptime set: Set) type {
                 },
                 .keep => .decoding,
             };
-            return .{ .encoding = encoding, .mode = options.mode, .phase = phase, .state = F.fresh(encoding) };
+            return .{
+                .encoding = encoding,
+                .mode = options.mode,
+                .phase = phase,
+                .pending = undefined,
+                .pending_len = 0,
+                .state = F.fresh(encoding),
+            };
         }
 
         /// Decodes `src` to UTF-8 into `dst`.
@@ -474,16 +484,23 @@ pub fn Encoder(comptime set: Set) type {
         mode: Mode,
         /// The start of a character the last call's input cut off: up to
         /// three UTF-8 bytes, or one leading surrogate in `pending16`.
-        pending: [3]u8 = undefined,
-        pending16: u16 = 0,
-        pending_len: u8 = 0,
+        pending: [3]u8,
+        pending16: u16,
+        pending_len: u8,
         state: F.State,
 
         /// An encoder for `encoding`'s output encoding. Panics if that is
         /// not in the set.
         pub fn init(encoding: Encoding, options: Options) Self {
             const out = encoding.outputEncoding();
-            return .{ .encoding = out, .mode = options.mode, .state = F.fresh(out) };
+            return .{
+                .encoding = out,
+                .mode = options.mode,
+                .pending = undefined,
+                .pending16 = 0,
+                .pending_len = 0,
+                .state = F.fresh(out),
+            };
         }
 
         /// Encodes `src`, UTF-8, into `dst`.
@@ -528,7 +545,7 @@ pub fn Encoder(comptime set: Set) type {
                         .incomplete => if (!last) {
                             @memcpy(e.pending[0..n], buf[0..n]);
                             e.pending_len = @intCast(n);
-                            return .{ .status = .input_empty, .read = src.len, .written = 0 };
+                            return codec.EncodeResult.init(.input_empty, src.len, 0);
                         },
                         // The byte that broke the sequence is read again.
                         .invalid => |k| {
@@ -544,11 +561,11 @@ pub fn Encoder(comptime set: Set) type {
                         n = 2;
                         i = 1;
                     } else if (src.len == 0 and !last) {
-                        return .{ .status = .input_empty, .read = 0, .written = 0 };
+                        return codec.EncodeResult.init(.input_empty, 0, 0);
                     }
                 }
                 const r = F.encode(&e.state, Unit, buf[0..n], dst, false, e.mode);
-                if (r.status == .output_full) return .{ .status = .output_full, .read = 0, .written = r.written };
+                if (r.status == .output_full) return codec.EncodeResult.init(.output_full, 0, r.written);
                 e.pending_len = 0;
                 o = r.written;
                 if (r.status == .unmappable) return .{
@@ -571,7 +588,7 @@ pub fn Encoder(comptime set: Set) type {
                 if (Unit == u8) @memcpy(e.pending[0..tail.len], tail) else e.pending16 = tail[0];
                 e.pending_len = @intCast(tail.len);
             }
-            return .{ .status = .input_empty, .read = src.len, .written = o + r.written };
+            return codec.EncodeResult.init(.input_empty, src.len, o + r.written);
         }
     };
 }
@@ -646,21 +663,21 @@ test "a character split across calls" {
     var e: TestEncoder = .init(.windows_1252, .{});
     var out: [32]u8 = undefined;
     try testing.expectEqual(
-        TestEncoder.Result{ .status = .input_empty, .read = 2, .written = 1 },
+        TestEncoder.Result.init(.input_empty, 2, 1),
         e.encodeFromUtf8("a\xE2", &out, false),
     );
     try testing.expectEqual(
-        TestEncoder.Result{ .status = .input_empty, .read = 1, .written = 0 },
+        TestEncoder.Result.init(.input_empty, 1, 0),
         e.encodeFromUtf8("\x82", &out, false),
     );
     try testing.expectEqual(
-        TestEncoder.Result{ .status = .input_empty, .read = 2, .written = 2 },
+        TestEncoder.Result.init(.input_empty, 2, 2),
         e.encodeFromUtf8("\xACb", &out, true),
     );
     try testing.expectEqualStrings("\x80b", out[0..2]);
     // A sequence broken by the next byte: U+FFFD, then the byte.
     try testing.expectEqual(
-        TestEncoder.Result{ .status = .input_empty, .read = 1, .written = 0 },
+        TestEncoder.Result.init(.input_empty, 1, 0),
         e.encodeFromUtf8("\xE2", &out, false),
     );
     const r = e.encodeFromUtf8("c", &out, true);
@@ -671,11 +688,11 @@ test "a surrogate pair split across calls, and a lone one" {
     var e: TestEncoder = .init(.utf_8, .{});
     var out: [16]u8 = undefined;
     try testing.expectEqual(
-        TestEncoder.Result{ .status = .input_empty, .read = 1, .written = 0 },
+        TestEncoder.Result.init(.input_empty, 1, 0),
         e.encodeFromUtf16(&.{0xD83D}, &out, false),
     );
     try testing.expectEqual(
-        TestEncoder.Result{ .status = .input_empty, .read = 1, .written = 4 },
+        TestEncoder.Result.init(.input_empty, 1, 4),
         e.encodeFromUtf16(&.{0xDE00}, &out, false),
     );
     try testing.expectEqualStrings("\u{1F600}", out[0..4]);
@@ -693,7 +710,7 @@ test "fatal mode stops after the unmappable character" {
         r,
     );
     try testing.expectEqual(
-        TestEncoder.Result{ .status = .input_empty, .read = 1, .written = 1 },
+        TestEncoder.Result.init(.input_empty, 1, 1),
         e.encodeFromUtf16(&.{'b'}, out[1..], true),
     );
 }
