@@ -2,7 +2,7 @@
 # AGENTS.md holds the working conventions.
 
 markdown := "README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md docs/slop bench/README.md test/detect/README.md .github"
-zig_dirs := "src gen test bench/zig build.zig build.zig.zon bench/build.zig bench/build.zig.zon bench/io/build.zig bench/io/build.zig.zon bench/io/main.zig bench/io/size.zig"
+zig_dirs := "src gen test bench/zig build.zig build.zig.zon bench/build.zig bench/build.zig.zon bench/io/build.zig bench/io/build.zig.zon bench/io/main.zig bench/io/size.zig bench/comptime"
 
 [private]
 default:
@@ -14,10 +14,10 @@ test:
     zig build test --summary all
     zig build test -Doptimize=ReleaseSafe --summary all
 
-[doc("The tests on big-endian s390x under qemu")]
+[doc("The tests on big-endian s390x under qemu: the exhaustive single-byte index test takes about 24 minutes there, past testingx's 10-minute default, so it gets 45")]
 [group("test")]
 test-big-endian:
-    zig build test -Dtarget=s390x-linux-musl -fqemu -Doptimize=ReleaseSafe --summary all
+    TESTINGX_TIMEOUT=45m zig build test -Dtarget=s390x-linux-musl -fqemu -Doptimize=ReleaseSafe --summary all
 
 [doc("The tests on aarch64 under qemu, where single-byte decode looks blocks up with NEON")]
 [group("test")]
@@ -47,7 +47,7 @@ gen:
 lint:
     ziglint
     baskingspot-lint src
-    zig fmt --check {{ zig_dirs }} test/oracle/compare.zig
+    ziglint fmt --check {{ zig_dirs }} test/oracle/compare.zig
     cargo fmt --check --manifest-path test/oracle/rs/Cargo.toml
     cargo fmt --check --manifest-path bench/rust/Cargo.toml
     cargo fmt --check --manifest-path test/detect/rs/Cargo.toml
@@ -61,7 +61,7 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    zig fmt {{ zig_dirs }}
+    ziglint fmt {{ zig_dirs }}
     cargo fmt --manifest-path test/oracle/rs/Cargo.toml
     cargo fmt --manifest-path bench/rust/Cargo.toml
     cargo fmt --manifest-path test/detect/rs/Cargo.toml

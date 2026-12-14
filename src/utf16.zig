@@ -8,14 +8,14 @@
 //! algorithm here. Neither has an encoder: their output encoding is UTF-8.
 
 const std = @import("std");
+
 const utf = @import("utf");
+
 const codec = @import("codec.zig");
-const Encoding = codec.Encoding;
 const DecodeResult = codec.DecodeResult;
+const Encoding = codec.Encoding;
 
 pub const encodings = [_]Encoding{ .utf_16be, .utf_16le };
-
-const little = codec.native_endian == .little;
 
 inline fn isLead(u: u16) bool {
     return u >= 0xD800 and u <= 0xDBFF;
@@ -219,7 +219,9 @@ pub const Decoder = struct {
     inline fn load(d: *const Decoder, comptime n: usize, s: *const [2 * n]u8) @Vector(n, u16) {
         const bytes: @Vector(2 * n, u8) = s.*;
         const u: @Vector(n, u16) = @bitCast(bytes);
-        return if (d.big_endian == little) @byteSwap(u) else u;
+        // Zig 0.17 reads the bytes as little-endian on either host; swap
+        // when the stream is big-endian.
+        return if (d.big_endian) @byteSwap(u) else u;
     }
 
     inline fn anySurrogate(comptime n: usize, u: @Vector(n, u16)) bool {
@@ -256,18 +258,18 @@ pub const Decoder = struct {
 const testing = std.testing;
 
 test "UTF-16LE and BE, with unpaired surrogates" {
-    var le = Decoder.init(.utf_16le);
+    var le: Decoder = .init(.utf_16le);
     var out: [16]u16 = undefined;
     const r = le.decode(u16, "a\x00\x3d\xd8\x00\xde\x00\xd8b\x00\x00\xdc", &out, true, .replacement);
     try testing.expectEqualSlices(u16, &.{ 'a', 0xD83D, 0xDE00, 0xFFFD, 'b', 0xFFFD }, out[0..r.written]);
-    var be = Decoder.init(.utf_16be);
+    var be: Decoder = .init(.utf_16be);
     var bytes: [32]u8 = undefined;
     const s = be.decode(u8, "\x00a\xd8\x3d\xde\x00\xd8", &bytes, true, .replacement);
     try testing.expectEqualStrings("a\u{1F600}\u{FFFD}", bytes[0..s.written]);
 }
 
 test "a pair split across calls, and fatal positions" {
-    var le = Decoder.init(.utf_16le);
+    var le: Decoder = .init(.utf_16le);
     var out: [4]u16 = undefined;
     try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 3, .written = 0 },
@@ -277,7 +279,7 @@ test "a pair split across calls, and fatal positions" {
         DecodeResult{ .status = .input_empty, .read = 1, .written = 2 },
         le.decode(u16, "\xde", &out, true, .fatal),
     );
-    var f = Decoder.init(.utf_16le);
+    var f: Decoder = .init(.utf_16le);
     // A leading surrogate, then "a": the error ends before "a".
     try testing.expectEqual(
         DecodeResult{ .status = .malformed, .read = 2, .written = 0 },
@@ -301,14 +303,14 @@ test "pairs in and across blocks, and unpaired surrogates, to UTF-16" {
     units[41] = 0xDC00;
     var src: [2 * units.len]u8 = undefined;
     for (units, 0..) |u, k| src[2 * k ..][0..2].* = .{ @truncate(u), @intCast(u >> 8) };
-    var le = Decoder.init(.utf_16le);
+    var le: Decoder = .init(.utf_16le);
     var out: [units.len]u16 = undefined;
     const r = le.decode(u16, &src, &out, true, .replacement);
     try testing.expectEqual(DecodeResult{ .status = .input_empty, .read = src.len, .written = units.len }, r);
     var want = units;
     want[41] = 0xFFFD;
     try testing.expectEqualSlices(u16, &want, &out);
-    var f = Decoder.init(.utf_16le);
+    var f: Decoder = .init(.utf_16le);
     try testing.expectEqual(
         DecodeResult{ .status = .malformed, .read = 84, .written = 41 },
         f.decode(u16, &src, &out, true, .fatal),

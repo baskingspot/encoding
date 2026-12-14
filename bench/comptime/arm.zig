@@ -14,13 +14,14 @@
 //! Same protocol, inputs, buffers, and checksums as bench/zig/arm.zig.
 
 const std = @import("std");
-const mem = std.mem;
 const Io = std.Io;
+const mem = std.mem;
 
-const testingx = @import("testingx");
 const encoding = @import("encoding");
 const Encoding = encoding.Encoding;
 const kind = @import("options").kind;
+const testingx = @import("testingx");
+
 const arm = "bench-" ++ @tagName(kind);
 
 const corpus = "bench/corpus-gen";
@@ -51,11 +52,11 @@ const fns: [ops.len][encoding_count]?Fn = blk: {
         // encoding, as bench-zig does: with one call site, LLVM inlines
         // the decoder into it, and with one per encoding it does not.
         const C = Calls(if (kind == .generic) .utf_8 else e);
-        t[0][@intFromEnum(e)] = C.decodeUtf8;
-        t[1][@intFromEnum(e)] = C.decodeUtf16;
+        t[0][@backingInt(e)] = C.decodeUtf8;
+        t[1][@backingInt(e)] = C.decodeUtf16;
         if (e.outputEncoding() != e) continue;
-        t[2][@intFromEnum(e)] = C.encodeUtf8;
-        t[3][@intFromEnum(e)] = C.encodeUtf16;
+        t[2][@backingInt(e)] = C.encodeUtf8;
+        t[3][@backingInt(e)] = C.encodeUtf16;
     }
     break :blk t;
 };
@@ -107,7 +108,7 @@ fn coder(name: []const u8, op: usize) error{ NotImplemented, NoEncoder, Unknown 
     for (std.enums.values(Encoding)) |e| {
         if (!mem.eql(u8, e.name(), name)) continue;
         if (!e.isImplemented()) return error.NotImplemented;
-        if (fns[op][@intFromEnum(e)] == null) return error.NoEncoder;
+        if (fns[op][@backingInt(e)] == null) return error.NoEncoder;
         return e;
     }
     return error.Unknown;
@@ -212,8 +213,7 @@ fn encodings(io: Io, gpa: mem.Allocator) ![]const []const u8 {
 /// inputs count in RSS.
 fn load(name: []const u8, io: Io, gpa: mem.Allocator) ![]Input {
     const scratch = std.heap.smp_allocator;
-    // ziglint-ignore: Z011 -- 0.16 has no Allocator.print
-    const path = try std.fmt.allocPrint(gpa, corpus ++ "/{s}", .{name});
+    const path = try gpa.print(corpus ++ "/{s}", .{name});
     var dir = Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| {
         std.debug.print("" ++ arm ++ ": open {s}: {t} (run `just bench-corpus`)\n", .{ path, err });
         return err;
@@ -226,8 +226,7 @@ fn load(name: []const u8, io: Io, gpa: mem.Allocator) ![]Input {
         const stem = try gpa.dupe(u8, entry.name[0 .. entry.name.len - 4]);
         const bin = try dir.readFileAlloc(io, entry.name, scratch, .unlimited);
         defer scratch.free(bin);
-        // ziglint-ignore: Z011 -- 0.16 has no Allocator.print
-        const utf8 = try dir.readFileAlloc(io, try std.fmt.allocPrint(gpa, "{s}.utf8", .{stem}), scratch, .unlimited);
+        const utf8 = try dir.readFileAlloc(io, try gpa.print("{s}.utf8", .{stem}), scratch, .unlimited);
         defer scratch.free(utf8);
         const units = try scratch.alloc(u16, utf8.len);
         defer scratch.free(units);
@@ -310,7 +309,7 @@ fn serve(io: Io, gpa: mem.Allocator, defaults: testingx.Options, w: *Io.Writer) 
         const out = try output(op, in);
         defer out.deinit();
         @memset(out.mapping, 1);
-        current_fn = fns[op][@intFromEnum(e)].?;
+        current_fn = fns[op][@backingInt(e)].?;
         current_enc = e;
         current_in = in.of(op).bytes;
         current_out = out.bytes;
@@ -375,7 +374,7 @@ pub fn main(init: std.process.Init) !u8 {
             for (ins.?) |in| {
                 const out = try output(op, in);
                 defer out.deinit();
-                const n = fns[op][@intFromEnum(e)].?(e, in.of(op).bytes, out.bytes);
+                const n = fns[op][@backingInt(e)].?(e, in.of(op).bytes, out.bytes);
                 try w.print(
                     "{s}/{s}/{s}\tlen={d} fnv={x:0>16}\n",
                     .{ o.row, name, in.name, n, fnv1a(out.bytes[0..n]) },

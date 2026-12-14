@@ -10,11 +10,12 @@
 //! in the decoder and finished on the next call.
 
 const std = @import("std");
+
 const codec = @import("codec.zig");
-const index = @import("tables/euc_kr.zig");
-const Encoding = codec.Encoding;
 const DecodeResult = codec.DecodeResult;
 const EncodeResult = codec.EncodeResult;
+const Encoding = codec.Encoding;
+const index = @import("tables/euc_kr.zig");
 
 pub const encodings = [_]Encoding{.euc_kr};
 
@@ -259,7 +260,7 @@ pub const Encoder = struct {
 const testing = std.testing;
 
 fn decodeAll(src: []const u8, mode: codec.DecoderMode, out: []u8) DecodeResult {
-    var d = Decoder.init(.euc_kr);
+    var d: Decoder = .init(.euc_kr);
     return d.decode(u8, src, out, true, mode);
 }
 
@@ -301,7 +302,7 @@ test "decoder: KS X 1001, the UHC extension, and errors" {
         decodeAll("a\xB0", .fatal, &out),
     );
     // The character does not fit in two bytes.
-    var d = Decoder.init(.euc_kr);
+    var d: Decoder = .init(.euc_kr);
     try testing.expectEqual(
         DecodeResult{ .status = .output_full, .read = 1, .written = 1 },
         d.decode(u8, "a\xB0\xA1", out[0..2], true, .replacement),
@@ -309,7 +310,7 @@ test "decoder: KS X 1001, the UHC extension, and errors" {
 }
 
 test "decoder: a lead byte held across calls" {
-    var d = Decoder.init(.euc_kr);
+    var d: Decoder = .init(.euc_kr);
     var out: [16]u8 = undefined;
     try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 2, .written = 1 },
@@ -343,7 +344,7 @@ test "decoder: a lead byte held across calls" {
 }
 
 fn encodeAll(src: []const u8, mode: codec.EncoderMode, out: []u8) EncodeResult {
-    var e = Encoder.init(.euc_kr);
+    var e: Encoder = .init(.euc_kr);
     return e.encode(u8, src, out, true, mode);
 }
 

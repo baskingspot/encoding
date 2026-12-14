@@ -29,9 +29,10 @@
 
 const std = @import("std");
 const Io = std.Io;
-const index = @import("index");
+
 const classes = @import("classes");
 const Cjk = classes.Cjk;
+const index = @import("index");
 
 const train_dir = "zig-out/detect/train";
 const out_path = "src/detect/tables.zig";
@@ -174,8 +175,7 @@ const Group = struct {
 };
 
 fn readIndex(gpa: std.mem.Allocator, name: []const u8) ![]const index.Entry {
-    // ziglint-ignore: Z011 -- 0.16 has no Allocator.print
-    const path = try std.fmt.allocPrint(gpa, "vendor/whatwg-encoding/index-{s}.txt", .{name});
+    const path = try gpa.print("vendor/whatwg-encoding/index-{s}.txt", .{name});
     for (path) |*c| c.* = std.ascii.toLower(c.*);
     return index.parse(gpa, try readFile(gpa, path), .whatwg);
 }
@@ -192,8 +192,7 @@ fn loadGroups(gpa: std.mem.Allocator, o: Options) ![]const Group {
         for (sources) |s| {
             if (!std.mem.eql(u8, s[2], r[0])) continue;
             try langs.append(gpa, s[0]);
-            // ziglint-ignore: Z011 -- 0.16 has no Allocator.print
-            try texts.append(gpa, try readFile(gpa, try std.fmt.allocPrint(gpa, "{s}/{s}.txt", .{ train_dir, s[0] })));
+            try texts.append(gpa, try readFile(gpa, try gpa.print("{s}/{s}.txt", .{ train_dir, s[0] })));
         }
         if (langs.items.len == 0) return error.GroupWithoutLanguages;
         const split = for (o.split) |name| {
@@ -209,8 +208,7 @@ fn loadGroups(gpa: std.mem.Allocator, o: Options) ![]const Group {
             continue;
         }
         for (langs.items, 0..) |l, i| try groups.append(gpa, .{
-            // ziglint-ignore: Z011 -- 0.16 has no Allocator.print
-            .name = try std.fmt.allocPrint(gpa, "{s}-{s}", .{ r[0], l }),
+            .name = try gpa.print("{s}-{s}", .{ r[0], l }),
             .encodings = encs.items,
             .langs = langs.items[i..][0..1],
             .texts = texts.items[i..][0..1],
@@ -407,13 +405,13 @@ fn singleByte(gpa: std.mem.Allocator, g: Group, o: Options) !SingleByteModel {
     // Pair and case counts, each language weighted alike.
     const joint = try gpa.alloc(f64, n * n);
     @memset(joint, 0);
-    var case_counts = [_]f64{0} ** 9;
+    var case_counts: [9]f64 = @splat(0);
     const lang_pairs = try gpa.alloc(f64, n * n);
     const lang_counts = try gpa.alloc([]f64, g.texts.len);
     const lang_totals = try gpa.alloc(f64, g.texts.len);
     for (g.texts, lang_counts, lang_totals) |text, *lc, *lt| {
         @memset(lang_pairs, 0);
-        var lang_case = [_]f64{0} ** 9;
+        var lang_case: [9]f64 = @splat(0);
         var total: f64 = 0;
         var prev: u8 = classes.space;
         var prev_case: u2 = 0;
@@ -538,20 +536,20 @@ fn cjkModel(gpa: std.mem.Allocator, g: Group, o: Options) !CjkModel {
         for (0xFF61..0xFFA0) |cp| try seen.put(gpa, @intCast(cp), {});
         for (0xE000..0xE758) |cp| try seen.put(gpa, @intCast(cp), {});
     }
-    var size = [_]f64{0} ** n;
-    for (seen.keys()) |cp| size[@intFromEnum(cjkClassOf(cp, .space))] += 1;
+    var size: [n]f64 = @splat(0);
+    for (seen.keys()) |cp| size[@backingInt(cjkClassOf(cp, .space))] += 1;
     size[classes.letter] = 26;
 
-    var counts = [_]f64{0} ** (n * n);
-    var class_total = [_]f64{0} ** n;
+    var counts: [n * n]f64 = @splat(0);
+    var class_total: [n]f64 = @splat(0);
     var freq: std.array_hash_map.Auto(u21, f64) = .empty;
     for (g.texts) |text| {
         var prev: Cjk = .space;
         var it = std.unicode.Utf8View.initUnchecked(text).iterator();
         while (it.nextCodepoint()) |cp| {
             const c = cjkClassOf(cp, prev);
-            counts[@as(usize, @intFromEnum(prev)) * n + @intFromEnum(c)] += 1;
-            class_total[@intFromEnum(c)] += 1;
+            counts[@as(usize, @backingInt(prev)) * n + @backingInt(c)] += 1;
+            class_total[@backingInt(c)] += 1;
             if (c.listed() and cp <= 0xFFFF) {
                 const e = try freq.getOrPutValue(gpa, cp, 0);
                 e.value_ptr.* += 1;
@@ -601,12 +599,12 @@ fn cjkModel(gpa: std.mem.Allocator, g: Group, o: Options) !CjkModel {
             return a.cp < b.cp;
         }
     }.lt);
-    var covered = [_]f64{0} ** n;
-    var covered_distinct = [_]f64{0} ** n;
+    var covered: [n]f64 = @splat(0);
+    var covered_distinct: [n]f64 = @splat(0);
     const chars = try gpa.alloc(u16, top.len);
     const costs = try gpa.alloc(u8, top.len);
     for (top, chars, costs) |e, *ch, *co| {
-        const c = @intFromEnum(cjkClassOf(e.cp, .space));
+        const c = @backingInt(cjkClassOf(e.cp, .space));
         covered[c] += e.count;
         covered_distinct[c] += 1;
         ch.* = @intCast(e.cp);
@@ -787,8 +785,8 @@ fn generate(gpa: std.mem.Allocator, o: Options) ![]const u8 {
 
 /// `source` formatted as `zig fmt` formats it.
 fn render(gpa: std.mem.Allocator, source: []const u8) ![]const u8 {
-    const z = try gpa.dupeZ(u8, source);
-    var tree = try std.zig.Ast.parse(gpa, z, .zig);
+    const z = try gpa.dupeSentinel(u8, source, 0);
+    var tree = try std.zig.Ast.parse(gpa, z, .{ .mode = .zig });
     if (tree.errors.len != 0) {
         std.debug.print("detect-train: generated code does not parse:\n{s}\n", .{source});
         return error.BadGeneratedCode;

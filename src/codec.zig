@@ -7,9 +7,10 @@
 //! registers it. docs/slop/adding-an-encoding.md is the contract.
 
 const std = @import("std");
-const builtin = @import("builtin");
-const utf = @import("utf");
 const testing = std.testing;
+const builtin = @import("builtin");
+
+const utf = @import("utf");
 
 pub const Encoding = @import("encoding.zig").Encoding;
 
@@ -339,11 +340,10 @@ pub inline fn narrowAscii(comptime Unit: type, dst: []u8, src: []const Unit) voi
     }
 }
 
-/// A bit for each lane of `mask`, lane 0 in the lowest bit. A bool vector
-/// bitcasts lane 0 to the highest bit on big-endian targets.
+/// A bit for each lane of `mask`, lane 0 in the lowest bit, on either byte
+/// order: Zig 0.17 bitcasts lane 0 of a vector to bit 0.
 pub inline fn highBits(mask: @Vector(ascii_block, bool)) u16 {
-    const bits: u16 = @bitCast(mask);
-    return if (native_endian == .little) bits else @bitReverse(bits);
+    return @bitCast(mask);
 }
 
 /// Copies the ASCII bytes at the start of `src`, which starts with one,

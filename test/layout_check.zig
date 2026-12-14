@@ -5,8 +5,10 @@
 //! `zig build test-layouts` for each index and layout.
 
 const std = @import("std");
-const table = @import("table");
+
 const options = @import("check_options");
+const table = @import("table");
+
 const index_text = @embedFile("index");
 
 const Entry = struct { pointer: u32, cp: u21 };

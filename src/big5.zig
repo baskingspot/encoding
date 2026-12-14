@@ -9,11 +9,12 @@
 //! which the generated table's `encode` already does.
 
 const std = @import("std");
+
 const codec = @import("codec.zig");
-const index = @import("tables/big5.zig");
-const Encoding = codec.Encoding;
 const DecodeResult = codec.DecodeResult;
 const EncodeResult = codec.EncodeResult;
+const Encoding = codec.Encoding;
+const index = @import("tables/big5.zig");
 
 pub const encodings = [_]Encoding{.big5};
 
@@ -278,7 +279,7 @@ pub const Encoder = struct {
 const testing = std.testing;
 
 fn decodeAll(src: []const u8, mode: codec.DecoderMode, out: []u8) DecodeResult {
-    var d = Decoder.init(.big5);
+    var d: Decoder = .init(.big5);
     return d.decode(u8, src, out, true, mode);
 }
 
@@ -306,7 +307,7 @@ test "decoder: two-code-point pointers, astral code points, and errors" {
         decodeAll("a\x81\x40", .fatal, &out),
     );
     // The pair does not fit in three bytes.
-    var d = Decoder.init(.big5);
+    var d: Decoder = .init(.big5);
     try testing.expectEqual(
         DecodeResult{ .status = .output_full, .read = 0, .written = 0 },
         d.decode(u8, "\x88\x62", out[0..3], true, .replacement),
@@ -314,7 +315,7 @@ test "decoder: two-code-point pointers, astral code points, and errors" {
 }
 
 test "decoder: a lead byte held across calls" {
-    var d = Decoder.init(.big5);
+    var d: Decoder = .init(.big5);
     var out: [16]u8 = undefined;
     try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 2, .written = 1 },
@@ -334,7 +335,7 @@ test "decoder: a lead byte held across calls" {
 }
 
 fn encodeAll(src: []const u8, mode: codec.EncoderMode, out: []u8) EncodeResult {
-    var e = Encoder.init(.big5);
+    var e: Encoder = .init(.big5);
     return e.encode(u8, src, out, true, mode);
 }
 

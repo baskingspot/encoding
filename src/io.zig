@@ -17,12 +17,13 @@
 //! writes split it.
 
 const std = @import("std");
-const codec = @import("codec.zig");
-
 const Io = std.Io;
+const Limit = Io.Limit;
 const Reader = Io.Reader;
 const Writer = Io.Writer;
-const Limit = Io.Limit;
+
+const codec = @import("codec.zig");
+const coder = @import("coder.zig");
 
 /// A `std.Io.Reader`, `interface`, of UTF-8 decoded with a decoder of type
 /// `D` (`Decoder` or a `DecoderFor`) from the bytes `input` reads. Any
@@ -260,7 +261,6 @@ pub fn EncodingWriter(comptime E: type) type {
 }
 
 const testing = std.testing;
-const coder = @import("coder.zig");
 const Decoder = coder.DecoderFor(&coder.implemented);
 const Encoder = coder.EncoderFor(&coder.implemented);
 

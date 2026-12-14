@@ -5,10 +5,11 @@
 //! fixed pools, and each call leaves what it read and wrote in `last_*`.
 
 const std = @import("std");
+
 const encoding = @import("encoding");
-const Encoding = encoding.Encoding;
 const Decoder = encoding.Decoder;
 const Encoder = encoding.Encoder;
+const Encoding = encoding.Encoding;
 
 var in_buf: [4 << 20]u8 align(2) = undefined;
 var out_buf: [16 << 20]u8 align(2) = undefined;
@@ -49,22 +50,22 @@ export fn lastCp() u32 {
 /// The encoding for the label in `in_buf[0..len]`, -1 for none.
 export fn forLabel(len: usize) i32 {
     const e = Encoding.forLabel(in_buf[0..len]) orelse return -1;
-    return @intFromEnum(e);
+    return @backingInt(e);
 }
 
 /// Writes the encoding's name to `out_buf` and returns its length.
 export fn name(e: u32) usize {
-    const n = @as(Encoding, @enumFromInt(e)).name();
+    const n = @as(Encoding, @fromBackingInt(@intCast(e))).name();
     @memcpy(out_buf[0..n.len], n);
     return n.len;
 }
 
 export fn isImplemented(e: u32) bool {
-    return @as(Encoding, @enumFromInt(e)).isImplemented();
+    return @as(Encoding, @fromBackingInt(@intCast(e))).isImplemented();
 }
 
 export fn outputEncoding(e: u32) u32 {
-    return @intFromEnum(@as(Encoding, @enumFromInt(e)).outputEncoding());
+    return @backingInt(@as(Encoding, @fromBackingInt(@intCast(e))).outputEncoding());
 }
 
 /// A decoder from the pool, -1 when it is full. `bom` is 0 sniff, 1
@@ -72,7 +73,7 @@ export fn outputEncoding(e: u32) u32 {
 export fn decoderNew(e: u32, fatal: bool, bom: u32) i32 {
     for (&decoders, 0..) |*slot, i| {
         if (slot.* != null) continue;
-        slot.* = .init(@enumFromInt(e), .{
+        slot.* = .init(@fromBackingInt(@intCast(e)), .{
             .mode = if (fatal) .fatal else .replacement,
             .bom = switch (bom) {
                 0 => .sniff,
@@ -98,14 +99,14 @@ export fn decode(h: u32, len: usize, last: bool) u32 {
     const r = d.decodeToUtf16(in_buf[0..len], out, last);
     last_read = r.read;
     last_written = r.written;
-    return @intFromEnum(r.status);
+    return @backingInt(r.status);
 }
 
 /// An encoder for `e`'s output encoding from the pool, -1 when it is full.
 export fn encoderNew(e: u32, fatal: bool) i32 {
     for (&encoders, 0..) |*slot, i| {
         if (slot.* != null) continue;
-        slot.* = .init(@enumFromInt(e), .{ .mode = if (fatal) .fatal else .html });
+        slot.* = .init(@fromBackingInt(@intCast(e)), .{ .mode = if (fatal) .fatal else .html });
         return @intCast(i);
     }
     return -1;
@@ -125,5 +126,5 @@ export fn encode(h: u32, len: usize, room: usize, last: bool) u32 {
     last_read = r.read;
     last_written = r.written;
     last_cp = r.unmappable;
-    return @intFromEnum(r.status);
+    return @backingInt(r.status);
 }

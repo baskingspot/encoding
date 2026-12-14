@@ -14,7 +14,7 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
 
     const test_step = b.step("test", "Run src/specialized_test.zig in Debug and ReleaseSafe");
-    for ([_]std.builtin.OptimizeMode{ .Debug, .ReleaseSafe }) |mode| {
+    for ([_]std.lang.Optimize{ .debug, .safe }) |mode| {
         const t = b.addTest(.{
             .name = b.fmt("specialized-{t}", .{mode}),
             .root_module = prototype(b, "src/specialized_test.zig", target, mode),
@@ -51,9 +51,9 @@ pub fn build(b: *std.Build) void {
         const mod = b.createModule(.{
             .root_source_file = b.path("arm.zig"),
             .target = target,
-            .optimize = .ReleaseFast,
+            .optimize = .fast,
             .imports = &.{
-                .{ .name = "encoding", .module = package(b, target, .ReleaseFast, null) },
+                .{ .name = "encoding", .module = package(b, target, .fast, null) },
                 .{ .name = "testingx", .module = testingx },
             },
         });
@@ -115,7 +115,7 @@ pub const Variant = enum {
 fn package(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     dispatch: ?bool,
 ) *std.Build.Module {
     const dep = b.dependency("encoding", .{ .target = target, .optimize = optimize, .dispatch = dispatch });
@@ -128,7 +128,7 @@ fn prototype(
     b: *std.Build,
     root: []const u8,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
 ) *std.Build.Module {
     const dep = b.dependency("encoding", .{ .target = target, .optimize = optimize });
     const utf = dep.builder.dependency("utf", .{ .target = target, .optimize = optimize }).module("utf");

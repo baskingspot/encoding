@@ -42,7 +42,7 @@ const encoding = b.dependency("encoding", .{ .target = target, .optimize = optim
 exe.root_module.addImport("encoding", encoding.module("encoding"));
 ```
 
-It builds with Zig 0.16 and depends on [baskingspot/utf](https://github.com/baskingspot/utf) for UTF-8 and UTF-16.
+It builds with Zig 0.17 and depends on [baskingspot/utf](https://github.com/baskingspot/utf) for UTF-8 and UTF-16.
 
 ## Use
 
@@ -135,7 +135,7 @@ The Encoding Standard is the specification, word for word: its decoder and encod
 
 ## Performance
 
-Measured on one machine: an Intel Xeon (Ice Lake server) at 2.60 GHz, a 4-vCPU cloud VM with AVX-512, Linux 6.1, Zig 0.16. The host is shared, so read the ratios rather than the absolute speeds. Each arm runs as a server pinned to one core, every arm times a row back to back in an order that rotates, and a row's ratio is the median of ten paired rounds; `bench/README.md` has the method. Above 1x, this package is faster.
+Measured on one machine: an Intel Xeon (Ice Lake server) at 2.60 GHz, a 4-vCPU cloud VM with AVX-512, Linux 6.1, before the Zig 0.17 port. The host is shared, so read the ratios rather than the absolute speeds. Each arm runs as a server pinned to one core, every arm times a row back to back in an order that rotates, and a row's ratio is the median of ten paired rounds; `bench/README.md` has the method. Above 1x, this package is faster.
 
 ### Against encoding_rs
 

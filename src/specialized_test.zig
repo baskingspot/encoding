@@ -8,8 +8,11 @@
 
 const std = @import("std");
 const testing = std.testing;
-const specialized = @import("coder.zig");
+
+const max_ncr_len = @import("codec.zig").max_ncr_len;
 const codecs = @import("codecs.zig");
+const specialized = @import("coder.zig");
+
 const Decoder = specialized.DecoderFor(&codecs.implemented);
 const Encoder = specialized.EncoderFor(&codecs.implemented);
 const Encoding = specialized.Encoding;
@@ -193,8 +196,6 @@ fn lockstepEncode(
     }
 }
 
-const max_ncr_len = @import("codec.zig").max_ncr_len;
-
 fn checkEncoder(comptime E: type, comptime es: []const Encoding, seed: u64) !void {
     var prng: std.Random.DefaultPrng = .init(seed);
     const rng = prng.random();
@@ -226,7 +227,7 @@ test "one family's state is the family's own, with no tag" {
     try testing.expect(D.Options == specialized.OptionsWithoutSniff);
     // The CJK families are not in it, so nothing reaches their tables.
     const N = specialized.DecoderFor(&specialized.no_cjk);
-    try testing.expect(@typeInfo(@FieldType(N, "state")).@"union".fields.len == 5);
+    try testing.expect(@typeInfo(@FieldType(N, "state")).@"union".field_names.len == 5);
     try testing.expect(N.Options == Decoder.Options);
 }
 
@@ -248,7 +249,7 @@ test "a fresh decoder's buffer size is known at compile time" {
     const n = comptime D.init(.windows_1252, .{ .bom = .keep }).maxUtf8Len(16).?;
     var buf: [n]u8 = undefined;
     var d: D = .init(.windows_1252, .{ .bom = .keep });
-    const r = d.decodeToUtf8("\x80" ** 16, &buf, true);
+    const r = d.decodeToUtf8(&@as([16]u8, @splat(0x80)), &buf, true);
     try testing.expectEqual(Decoder.Result{ .status = .input_empty, .read = 16, .written = 48 }, r);
     // With sniffing, room for what UTF-8 or UTF-16 can write as well.
     const S = specialized.DecoderFor(&(.{.windows_1252} ++ specialized.bom_encodings));

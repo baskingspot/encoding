@@ -14,6 +14,7 @@
 const std = @import("std");
 const mem = std.mem;
 const linux = std.os.linux;
+
 const encoding = @import("encoding");
 const Encoding = encoding.Encoding;
 
@@ -101,7 +102,7 @@ fn callsFor(e: Encoding, ct: bool, arm: enum { direct, convert }, op: Op) Fn {
                 .direct => Calls(null).direct,
                 .convert => Calls(null).convert,
             };
-            return if (ct) one[@intFromEnum(op)] else runtime[@intFromEnum(op)];
+            return if (ct) one[@backingInt(op)] else runtime[@backingInt(op)];
         }
     }
     unreachable;
@@ -196,7 +197,7 @@ const Row = struct {
 };
 
 fn load(gpa: mem.Allocator, io: std.Io, e: Encoding, file: []const u8, op: Op) ![]const u8 {
-    const path = try std.fmt.allocPrint(gpa, corpus ++ "/{s}/{s}", .{ e.name(), file });
+    const path = try gpa.print(corpus ++ "/{s}/{s}", .{ e.name(), file });
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited);
     if (op != .encode_utf16) return bytes;
     const u = try gpa.alignedAlloc(u16, .of(u16), bytes.len);
@@ -220,13 +221,13 @@ pub fn main(init: std.process.Init) !u8 {
     if (mem.eql(u8, args[1], "percall")) {
         arm_names = &.{ "direct", "convert" };
         for (std.enums.values(Op)) |op| for (percall_encodings) |e| {
-            if (@intFromEnum(op) >= 2 and e.outputEncoding() != e) continue;
+            if (@backingInt(op) >= 2 and e.outputEncoding() != e) continue;
             for (percall_sizes) |size| for ([_]bool{ false, true }) |ct| {
-                const ext = if (@intFromEnum(op) < 2) "bin" else "utf8";
-                const in = try load(gpa, io, e, try std.fmt.allocPrint(gpa, "web-{s}.{s}", .{ size, ext }), op);
+                const ext = if (@backingInt(op) < 2) "bin" else "utf8";
+                const in = try load(gpa, io, e, try gpa.print("web-{s}.{s}", .{ size, ext }), op);
                 try rows.append(gpa, .{
-                    .name = try std.fmt.allocPrint(gpa, "{s}/{s}/{s}/web-{s}", .{
-                        op_names[@intFromEnum(op)], if (ct) "one" else "runtime", e.name(), size,
+                    .name = try gpa.print("{s}/{s}/{s}/web-{s}", .{
+                        op_names[@backingInt(op)], if (ct) "one" else "runtime", e.name(), size,
                     }),
                     .enc = e,
                     .in = in,
@@ -238,11 +239,10 @@ pub fn main(init: std.process.Init) !u8 {
         arm_names = &.{ "direct", "adapter", "adapter64" };
         for ([_]Op{ .decode_utf8, .encode_utf8 }) |op| for (adapter_encodings) |e| for (adapter_sizes) |size| {
             const decode = op == .decode_utf8;
-            const file = try std.fmt.allocPrint(gpa, "web-{s}.{s}", .{ size, if (decode) "bin" else "utf8" });
+            const file = try gpa.print("web-{s}.{s}", .{ size, if (decode) "bin" else "utf8" });
             const in = try load(gpa, io, e, file, op);
             try rows.append(gpa, .{
-                .name = try std.fmt.allocPrint(
-                    gpa,
+                .name = try gpa.print(
                     "{s}/{s}/web-{s}",
                     .{ if (decode) "Reader" else "Writer", e.name(), size },
                 ),
@@ -300,7 +300,7 @@ pub fn main(init: std.process.Init) !u8 {
     }
     try std.Io.Dir.cwd().createDirPath(io, out_dir);
     for (arm_names, 0..) |name, a| {
-        const path = try std.fmt.allocPrint(gpa, "{s}/{s}.txt", .{ out_dir, name });
+        const path = try gpa.print("{s}/{s}.txt", .{ out_dir, name });
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = files[a].items });
     }
     return 0;

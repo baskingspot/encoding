@@ -33,8 +33,14 @@ All notable changes to encoding are recorded here. The format follows
 - The single-byte encodings, x-user-defined, UTF-16LE, and UTF-16BE decode and encode 16 bytes at a time: 1.4 to 14 times faster depending on direction, and no longer faster or slower with where the linker places them.
 
 - Single-byte decoding (windows-125x, ISO-8859, KOI8, IBM866, macintosh, ...) is faster on x86-64 without AVX-512 and on aarch64: blocks of 16 bytes are looked up with `pshufb` (SSSE3, AVX2) or NEON `tbl`, chosen at compile time from the target CPU. Single-byte encoding is faster on every target.
-- Requires baskingspot/utf v0.2.1. The single-byte encodings and x-user-defined convert to and from UTF-8 with utf's converters, so a generic x86-64 build runs them with the CPU's best kernels too: on an AVX-512 CPU, a baseline build decodes single-byte text to UTF-8 about 1.5 times as fast as with the converters it had.
+- Requires baskingspot/utf v0.2.5. The single-byte encodings and x-user-defined convert to and from UTF-8 with utf's converters, so a generic x86-64 build runs them with the CPU's best kernels too: on an AVX-512 CPU, a baseline build decodes single-byte text to UTF-8 about 1.5 times as fast as with the converters it had.
 
 ### Fixed
 
 - Decoding UTF-16LE or UTF-16BE with many unpaired surrogates is linear in the input: it was quadratic.
+
+### Removed
+
+- Zig 0.16 support: the package now requires Zig 0.17, and `build.zig.zon` names 0.17.0 as the minimum.
+- The `src/compat.zig`-style shims and deprecated spellings that kept a 0.16 build compiling: the code uses Zig 0.17's `field_names`, `field_types`, `@splat`, `@backingInt`, `Allocator.print`, and `mem.print` directly, and writes `std.lang` and `std.lang.Optimize` (`.debug`, `.safe`, `.fast`, `.small`) where it said `std.builtin` and `OptimizeMode`. Nothing changes in the API.
+- The 0.16-compatible dependency pins: `testingx` v0.4.0 and `utf` v0.2.4 carried compat shims for 0.16. `build.zig.zon` now pins testingx v0.6.0 and utf v0.2.5. Nothing changes in the API.

@@ -9,11 +9,13 @@
 
 const std = @import("std");
 const testing = std.testing;
+
 const utf = @import("utf");
+
 const codec = @import("codec.zig");
-const Encoding = codec.Encoding;
 const DecodeResult = codec.DecodeResult;
 const EncodeResult = codec.EncodeResult;
+const Encoding = codec.Encoding;
 
 pub const encodings = [_]Encoding{.x_user_defined};
 
@@ -231,11 +233,11 @@ pub const Encoder = struct {
 };
 
 test "x-user-defined both ways" {
-    var d = Decoder.init(.x_user_defined);
+    var d: Decoder = .init(.x_user_defined);
     var out: [8]u16 = undefined;
     const r = d.decode(u16, "a\x80\xff", &out, true, .fatal);
     try testing.expectEqualSlices(u16, &.{ 'a', 0xF780, 0xF7FF }, out[0..r.written]);
-    var e = Encoder.init(.x_user_defined);
+    var e: Encoder = .init(.x_user_defined);
     var bytes: [16]u8 = undefined;
     const w = e.encode(u16, &.{ 'a', 0xF780, 0xF7FF, 0xF800 }, &bytes, true, .html);
     try testing.expectEqualStrings("a\x80\xff&#63488;", bytes[0..w.written]);

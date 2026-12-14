@@ -11,12 +11,13 @@
 //! finished, by the same steps, on the next call.
 
 const std = @import("std");
+
 const codec = @import("codec.zig");
-const index = @import("tables/gb18030.zig");
-const ranges = @import("tables/gb18030_ranges.zig");
-const Encoding = codec.Encoding;
 const DecodeResult = codec.DecodeResult;
 const EncodeResult = codec.EncodeResult;
+const Encoding = codec.Encoding;
+const index = @import("tables/gb18030.zig");
+const ranges = @import("tables/gb18030_ranges.zig");
 
 pub const encodings = [_]Encoding{ .gbk, .gb18030 };
 
@@ -417,7 +418,7 @@ pub const Encoder = struct {
 const testing = std.testing;
 
 fn decodeAll(comptime Unit: type, src: []const u8, mode: codec.DecoderMode, out: []Unit) DecodeResult {
-    var d = Decoder.init(.gb18030);
+    var d: Decoder = .init(.gb18030);
     return d.decode(Unit, src, out, true, mode);
 }
 
@@ -473,7 +474,7 @@ test "decoder: fatal errors end just past what they take" {
 }
 
 test "decoder: a sequence held across calls" {
-    var d = Decoder.init(.gb18030);
+    var d: Decoder = .init(.gb18030);
     var out: [16]u8 = undefined;
     try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 2, .written = 0 },
@@ -505,7 +506,7 @@ test "decoder: a sequence held across calls" {
 }
 
 fn encodeAll(e: Encoding, src: []const u8, mode: codec.EncoderMode, out: []u8) EncodeResult {
-    var enc = Encoder.init(e);
+    var enc: Encoder = .init(e);
     return enc.encode(u8, src, out, true, mode);
 }
 

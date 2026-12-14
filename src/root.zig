@@ -12,14 +12,23 @@
 
 const std = @import("std");
 const testing = std.testing;
-const codec = @import("codec.zig");
 
-pub const Encoding = @import("encoding.zig").Encoding;
+const codec = @import("codec.zig");
 const coder = @import("coder.zig");
+const convert = @import("convert.zig");
+const io = @import("io.zig");
+
+/// Every encoding this version implements, for tests and harnesses that
+/// cover each one.
+pub const implemented = @import("codecs.zig").implemented;
+pub const bom_encodings = coder.bom_encodings;
 pub const DecoderFor = coder.DecoderFor;
 pub const EncoderFor = coder.EncoderFor;
-pub const bom_encodings = coder.bom_encodings;
 pub const OptionsWithoutSniff = coder.OptionsWithoutSniff;
+/// Charset detection: a guess at the encoding of bytes with no label.
+pub const detect = @import("detect.zig");
+pub const Encoding = @import("encoding.zig").Encoding;
+
 /// A decoder for every implemented encoding, chosen at run time.
 pub const Decoder = DecoderFor(&implemented);
 /// An encoder for every implemented encoding, chosen at run time.
@@ -33,24 +42,14 @@ pub const EncodeStatus = codec.EncodeStatus;
 /// for one character, `&#1114111;`: an output buffer this long always
 /// takes at least one character.
 pub const max_ncr_len = codec.max_ncr_len;
-
-/// Every encoding this version implements, for tests and harnesses that
-/// cover each one.
-pub const implemented = @import("codecs.zig").implemented;
-
-/// Charset detection: a guess at the encoding of bytes with no label.
-pub const detect = @import("detect.zig");
 /// The charset detector: feed it bytes, then ask for its guess.
 pub const Detector = detect.Detector;
-
-const convert = @import("convert.zig");
 pub const decodeToUtf8 = convert.decodeToUtf8;
 pub const decodeToUtf16 = convert.decodeToUtf16;
 pub const encodeFromUtf8 = convert.encodeFromUtf8;
 pub const encodeFromUtf16 = convert.encodeFromUtf16;
 pub const Decoded = convert.Decoded;
 pub const Encoded = convert.Encoded;
-const io = @import("io.zig");
 pub const DecodingReader = io.DecodingReader;
 pub const EncodingWriter = io.EncodingWriter;
 

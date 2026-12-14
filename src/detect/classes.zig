@@ -48,7 +48,7 @@ pub const Cjk = enum(u8) {
     /// Private use, which a decoder writes for user-defined characters.
     private,
 
-    pub const count = @typeInfo(Cjk).@"enum".fields.len;
+    pub const count = @typeInfo(Cjk).@"enum".field_names.len;
 
     /// Whether the models list this class's characters one by one rather
     /// than giving each the same cost.
@@ -65,7 +65,7 @@ pub const Cjk = enum(u8) {
 /// character, which is always Han (CJK extension B and on) in the encodings
 /// detection scores.
 pub fn cjkClass(u: u16, prev: Cjk) Cjk {
-    if (u < 0x80) return @enumFromInt(asciiClass(@intCast(u), @intFromEnum(prev)));
+    if (u < 0x80) return @fromBackingInt(@intCast(asciiClass(@intCast(u), @backingInt(prev))));
     return switch (u) {
         0x3041...0x309F => .hiragana,
         0x30A0...0x30FF, 0x31F0...0x31FF => .katakana,

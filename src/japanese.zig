@@ -17,7 +17,7 @@
 //! encoders run the same way: a fast loop over ASCII and the characters
 //! the encoding has, and the rest one at a time.
 //!
-//! Two things about Zig 0.16's code generation shape the hot paths: an
+//! Two things about the compiler's code generation shape the hot paths: an
 //! optional built with `if (x) null else y` and a u21 inside a struct both
 //! go through memory (the u21 as three bytes stored and four loaded), so
 //! the fast paths pass plain integers (0 for none, u32 code points).
@@ -30,13 +30,14 @@
 //! own.
 
 const std = @import("std");
+
 const codec = @import("codec.zig");
-const jis0208 = @import("tables/jis0208.zig");
-const jis0212 = @import("tables/jis0212.zig");
-const katakana = @import("tables/iso_2022_jp_katakana.zig");
-const Encoding = codec.Encoding;
 const DecodeResult = codec.DecodeResult;
 const EncodeResult = codec.EncodeResult;
+const Encoding = codec.Encoding;
+const katakana = @import("tables/iso_2022_jp_katakana.zig");
+const jis0208 = @import("tables/jis0208.zig");
+const jis0212 = @import("tables/jis0212.zig");
 
 pub const encodings = [_]Encoding{ .euc_jp, .iso_2022_jp, .shift_jis };
 
@@ -818,7 +819,7 @@ const print = std.debug.print;
 
 /// `src` decoded in one call, in replacement mode, to UTF-8.
 fn decodeAll(e: Encoding, src: []const u8, buf: []u8) []const u8 {
-    var d = Decoder.init(e);
+    var d: Decoder = .init(e);
     const r = d.decode(u8, src, buf, true, .replacement);
     assert(r.status == .input_empty);
     assert(r.read == src.len);
@@ -837,7 +838,7 @@ fn expectDecodes(e: Encoding, cases: []const [2][]const u8) !void {
 
 /// `src` (UTF-8) encoded in one call, in html mode.
 fn encodeAll(e: Encoding, src: []const u8, buf: []u8) []const u8 {
-    var enc = Encoder.init(e);
+    var enc: Encoder = .init(e);
     const r = enc.encode(u8, src, buf, true, .html);
     assert(r.status == .input_empty);
     assert(r.read == src.len);
@@ -867,7 +868,7 @@ test "Shift_JIS decoder: single bytes, EUDC, and which bytes an error takes" {
         .{ "\x81\xB5a", "\u{FFFD}a" },
         .{ "a\x81", "a\u{FFFD}" },
     });
-    var d = Decoder.init(.shift_jis);
+    var d: Decoder = .init(.shift_jis);
     var out: [8]u8 = undefined;
     try testing.expectEqual(
         DecodeResult{ .status = .malformed, .read = 1, .written = 0 },
@@ -891,7 +892,7 @@ test "EUC-JP decoder: half-width katakana, jis0212, and errors" {
         .{ "\x8F\xA2", "\u{FFFD}" },
         .{ "\x80\xFF", "\u{FFFD}\u{FFFD}" },
     });
-    var d = Decoder.init(.euc_jp);
+    var d: Decoder = .init(.euc_jp);
     var out: [8]u8 = undefined;
     try testing.expectEqual(
         DecodeResult{ .status = .malformed, .read = 2, .written = 0 },
@@ -943,7 +944,7 @@ test "ISO-2022-JP decoder: its states and escapes" {
 
 test "ISO-2022-JP decoder: an escape's leading byte from an earlier call is replayed" {
     var out: [16]u8 = undefined;
-    var d = Decoder.init(.iso_2022_jp);
+    var d: Decoder = .init(.iso_2022_jp);
     try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 2, .written = 0 },
         d.decode(u8, "\x1B$", &out, false, .fatal),
@@ -1000,7 +1001,7 @@ test "ISO-2022-JP encoder: escapes, katakana, and errors" {
         .{ "\x0E\x1B", "&#65533;&#65533;" },
         .{ "\u{4E9C}\x0F", "\x1B$B\x30\x21\x1B(B&#65533;" },
     });
-    var e = Encoder.init(.iso_2022_jp);
+    var e: Encoder = .init(.iso_2022_jp);
     var out: [16]u8 = undefined;
     try testing.expectEqual(
         EncodeResult{ .status = .unmappable, .read = 1, .written = 0, .unmappable = 0xFFFD },

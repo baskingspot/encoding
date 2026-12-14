@@ -16,12 +16,12 @@
 //! they save more than their words cost.
 
 const std = @import("std");
+const Writer = std.Io.Writer;
+const Allocator = std.mem.Allocator;
+
 const index = @import("../index.zig");
 const layouts = @import("../layouts.zig");
 const MultiByte = @import("../sources.zig").MultiByte;
-
-const Allocator = std.mem.Allocator;
-const Writer = std.Io.Writer;
 
 const Block = struct {
     /// The block's code points outside its run, a bit each.

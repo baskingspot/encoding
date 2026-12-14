@@ -5,10 +5,11 @@
 //! same checks for as long as it is given.
 
 const std = @import("std");
-const encoding = @import("encoding");
-const props = @import("props.zig");
-
 const testing = std.testing;
+
+const encoding = @import("encoding");
+
+const props = @import("props.zig");
 
 test "decoders: any split, any buffer, both outputs" {
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);

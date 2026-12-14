@@ -21,10 +21,11 @@
 //! program exits 1 after printing the first few of each kind.
 
 const std = @import("std");
-const encoding = @import("encoding");
-const props = @import("props");
-const Encoding = encoding.Encoding;
 const Io = std.Io;
+
+const encoding = @import("encoding");
+const Encoding = encoding.Encoding;
+const props = @import("props");
 
 var io: Io = undefined;
 const gpa = std.heap.smp_allocator;
@@ -55,7 +56,7 @@ fn run(requests: []const Request) ![]Response {
     defer batch.deinit(gpa);
     for (requests) |r| {
         const name = r.enc.name();
-        try batch.appendSlice(gpa, &.{ @intFromEnum(r.op), r.flags, @intCast(name.len) });
+        try batch.appendSlice(gpa, &.{ @backingInt(r.op), r.flags, @intCast(name.len) });
         try batch.appendSlice(gpa, name);
         var len: [4]u8 = undefined;
         std.mem.writeInt(u32, &len, @intCast(r.input.len), .little);
@@ -196,7 +197,7 @@ fn compareBatch(requests: []const Request, tally: *Tally) !void {
             if (std.mem.eql(u8, mine.output, t.output) and marks_ok) continue;
             if (isKnown(r)) continue;
             tally.mismatches += 1;
-            const key = @as(u64, @intFromEnum(r.enc)) << 16 | @as(u64, @intFromEnum(r.op)) << 8 | r.flags;
+            const key = @as(u64, @backingInt(r.enc)) << 16 | @as(u64, @backingInt(r.op)) << 8 | r.flags;
             const gop = try tally.printed.getOrPut(gpa, key);
             if (!gop.found_existing) gop.value_ptr.* = 0;
             gop.value_ptr.* += 1;

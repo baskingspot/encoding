@@ -7,6 +7,7 @@
 //!     zig build sizes -Doptimize=M    the link-size programs, into zig-out/bin/size-*
 
 const std = @import("std");
+
 const Variant = @import("size.zig").Variant;
 
 pub fn build(b: *std.Build) void {
@@ -18,8 +19,8 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("main.zig"),
             .target = target,
-            .optimize = .ReleaseFast,
-            .imports = &.{.{ .name = "encoding", .module = package(b, target, .ReleaseFast) }},
+            .optimize = .fast,
+            .imports = &.{.{ .name = "encoding", .module = package(b, target, .fast) }},
         }),
     });
     b.step("bench", "Build bench-io").dependOn(&b.addInstallArtifact(bench, .{}).step);
@@ -41,6 +42,6 @@ pub fn build(b: *std.Build) void {
 }
 
 /// The package's module, as a consumer gets it.
-fn package(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+fn package(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Module {
     return b.dependency("encoding", .{ .target = target, .optimize = optimize }).module("encoding");
 }
