@@ -241,12 +241,12 @@ pub const Decoder = struct {
     /// Shift_JIS and EUC-JP: the start of a sequence the last call's input
     /// cut off, which the standard keeps as its leading byte (and EUC-JP's
     /// jis0212 flag).
-    held: [2]u8 = undefined,
-    held_len: u8 = 0,
-    iso: Iso = .{},
+    held: [2]u8,
+    held_len: u8,
+    iso: Iso,
 
     pub fn init(e: Encoding) Decoder {
-        return .{ .kind = kindOf(e) };
+        return .{ .kind = kindOf(e), .held = undefined, .held_len = 0, .iso = .{} };
     }
 
     pub fn decode(
@@ -561,10 +561,10 @@ const IsoEncState = enum(u8) { ascii, roman, jis0208 };
 pub const Encoder = struct {
     kind: Kind,
     /// ISO-2022-JP's encoder state.
-    state: IsoEncState = .ascii,
+    state: IsoEncState,
 
     pub fn init(e: Encoding) Encoder {
-        return .{ .kind = kindOf(e) };
+        return .{ .kind = kindOf(e), .state = .ascii };
     }
 
     pub fn encode(
@@ -658,13 +658,13 @@ pub const Encoder = struct {
                 const cp: u21 = @intCast(s.cp);
                 if (e.state != .jis0208 and (cp == 0x0E or cp == 0x0F or cp == 0x1B)) break 0xFFFD;
                 if (e.state == .ascii and cp < 0x80) {
-                    if (o == dst.len) return .{ .status = .output_full, .read = i, .written = o };
+                    if (o == dst.len) return EncodeResult.init(.output_full, i, o);
                     dst[o] = @intCast(cp);
                     o += 1;
                     break 0;
                 }
                 if (e.state == .roman and ((cp < 0x80 and cp != 0x5C and cp != 0x7E) or cp == 0xA5 or cp == 0x203E)) {
-                    if (o == dst.len) return .{ .status = .output_full, .read = i, .written = o };
+                    if (o == dst.len) return EncodeResult.init(.output_full, i, o);
                     dst[o] = switch (cp) {
                         0xA5 => 0x5C,
                         0x203E => 0x7E,
@@ -684,7 +684,7 @@ pub const Encoder = struct {
                     if (c >= 0xFF61 and c <= 0xFF9F) c = @intCast(katakana.decode(c - 0xFF61));
                     if (jis0208.encode(c)) |p| {
                         if (e.state == .jis0208) {
-                            if (dst.len - o < 2) return .{ .status = .output_full, .read = i, .written = o };
+                            if (dst.len - o < 2) return EncodeResult.init(.output_full, i, o);
                             dst[o] = @intCast(p / 94 + 0x21);
                             dst[o + 1] = @intCast(p % 94 + 0x21);
                             o += 2;
@@ -696,7 +696,7 @@ pub const Encoder = struct {
                         next = .ascii;
                     }
                 }
-                if (dst.len - o < 3) return .{ .status = .output_full, .read = i, .written = o };
+                if (dst.len - o < 3) return EncodeResult.init(.output_full, i, o);
                 dst[o..][0..3].* = switch (next) {
                     .ascii => "\x1B(B".*,
                     .roman => "\x1B(J".*,
@@ -713,17 +713,17 @@ pub const Encoder = struct {
                     .unmappable = unmappable,
                 };
                 o += codec.putNcr(dst, o, unmappable) orelse
-                    return .{ .status = .output_full, .read = i, .written = o };
+                    return EncodeResult.init(.output_full, i, o);
             }
             i += s.len;
         }
         if (last and e.state != .ascii) {
-            if (dst.len - o < 3) return .{ .status = .output_full, .read = i, .written = o };
+            if (dst.len - o < 3) return EncodeResult.init(.output_full, i, o);
             dst[o..][0..3].* = "\x1B(B".*;
             o += 3;
             e.state = .ascii;
         }
-        return .{ .status = .input_empty, .read = i, .written = o };
+        return EncodeResult.init(.input_empty, i, o);
     }
 };
 
@@ -773,12 +773,12 @@ fn encodeTwoByte(
             o += bytes.len;
             i += s.len;
         }
-        if (i == src.len) return .{ .status = .input_empty, .read = i, .written = o };
+        if (i == src.len) return EncodeResult.init(.input_empty, i, o);
         // Then one character with room checks, or an error.
         const s = codec.read(Unit, src, i, 3);
         const bytes = map(@intCast(s.cp));
         if (bytes.len != 0) {
-            if (dst.len - o < bytes.len) return .{ .status = .output_full, .read = i, .written = o };
+            if (dst.len - o < bytes.len) return EncodeResult.init(.output_full, i, o);
             dst[o] = bytes.b[0];
             if (bytes.len == 2) dst[o + 1] = bytes.b[1];
             o += bytes.len;
@@ -790,7 +790,7 @@ fn encodeTwoByte(
                 .unmappable = @intCast(s.cp),
             };
             o += codec.putNcr(dst, o, @intCast(s.cp)) orelse
-                return .{ .status = .output_full, .read = i, .written = o };
+                return EncodeResult.init(.output_full, i, o);
         }
         i += s.len;
     }
@@ -813,13 +813,15 @@ inline fn isoAsciiUnits(comptime Unit: type, src: []const Unit) usize {
 }
 
 const testing = std.testing;
+const assert = std.debug.assert;
+const print = std.debug.print;
 
 /// `src` decoded in one call, in replacement mode, to UTF-8.
 fn decodeAll(e: Encoding, src: []const u8, buf: []u8) []const u8 {
     var d = Decoder.init(e);
     const r = d.decode(u8, src, buf, true, .replacement);
-    std.debug.assert(r.status == .input_empty);
-    std.debug.assert(r.read == src.len);
+    assert(r.status == .input_empty);
+    assert(r.read == src.len);
     return buf[0..r.written];
 }
 
@@ -827,7 +829,7 @@ fn expectDecodes(e: Encoding, cases: []const [2][]const u8) !void {
     for (cases) |c| {
         var buf: [64]u8 = undefined;
         testing.expectEqualStrings(c[1], decodeAll(e, c[0], &buf)) catch |x| {
-            std.debug.print("{s}: {x}\n", .{ e.name(), c[0] });
+            print("{s}: {x}\n", .{ e.name(), c[0] });
             return x;
         };
     }
@@ -837,8 +839,8 @@ fn expectDecodes(e: Encoding, cases: []const [2][]const u8) !void {
 fn encodeAll(e: Encoding, src: []const u8, buf: []u8) []const u8 {
     var enc = Encoder.init(e);
     const r = enc.encode(u8, src, buf, true, .html);
-    std.debug.assert(r.status == .input_empty);
-    std.debug.assert(r.read == src.len);
+    assert(r.status == .input_empty);
+    assert(r.read == src.len);
     return buf[0..r.written];
 }
 
@@ -846,7 +848,7 @@ fn expectEncodes(e: Encoding, cases: []const [2][]const u8) !void {
     for (cases) |c| {
         var buf: [64]u8 = undefined;
         testing.expectEqualStrings(c[1], encodeAll(e, c[0], &buf)) catch |x| {
-            std.debug.print("{s}: {s}\n", .{ e.name(), c[0] });
+            print("{s}: {s}\n", .{ e.name(), c[0] });
             return x;
         };
     }
@@ -1007,11 +1009,11 @@ test "ISO-2022-JP encoder: escapes, katakana, and errors" {
     // The closing escape when only it does not fit.
     e = Encoder.init(.iso_2022_jp);
     try testing.expectEqual(
-        EncodeResult{ .status = .output_full, .read = 3, .written = 5 },
+        EncodeResult.init(.output_full, 3, 5),
         e.encode(u8, "\u{4E9C}", out[0..6], true, .html),
     );
     try testing.expectEqual(
-        EncodeResult{ .status = .input_empty, .read = 0, .written = 3 },
+        EncodeResult.init(.input_empty, 0, 3),
         e.encode(u8, "", &out, true, .html),
     );
 }

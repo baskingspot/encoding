@@ -4,6 +4,7 @@
 //! It has no encoder; its output encoding is UTF-8.
 
 const std = @import("std");
+const testing = std.testing;
 const codec = @import("codec.zig");
 const Encoding = codec.Encoding;
 const DecodeResult = codec.DecodeResult;
@@ -12,11 +13,11 @@ pub const encodings = [_]Encoding{.replacement};
 
 pub const Decoder = struct {
     /// The standard's "replacement error returned".
-    error_returned: bool = false,
+    error_returned: bool,
 
     pub fn init(e: Encoding) Decoder {
         _ = e;
-        return .{};
+        return .{ .error_returned = false };
     }
 
     pub fn decode(
@@ -50,15 +51,15 @@ pub const Decoder = struct {
 test "one U+FFFD for the whole stream" {
     var d = Decoder.init(.replacement);
     var out: [8]u8 = undefined;
-    try std.testing.expectEqual(
+    try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 0, .written = 0 },
         d.decode(u8, "", &out, false, .replacement),
     );
-    try std.testing.expectEqual(
+    try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 3, .written = 3 },
         d.decode(u8, "abc", &out, false, .replacement),
     );
-    try std.testing.expectEqual(
+    try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 3, .written = 0 },
         d.decode(u8, "def", &out, true, .replacement),
     );

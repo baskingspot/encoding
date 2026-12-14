@@ -11,6 +11,7 @@
 //! takes.
 
 const std = @import("std");
+const testing = std.testing;
 const codec = @import("codec.zig");
 
 pub const Encoding = @import("encoding.zig").Encoding;
@@ -54,7 +55,7 @@ pub const DecodingReader = io.DecodingReader;
 pub const EncodingWriter = io.EncodingWriter;
 
 test {
-    std.testing.refAllDecls(@This());
+    testing.refAllDecls(@This());
     _ = codec;
     // The families' tests come in through `codecs.families`.
     _ = @import("codecs.zig");

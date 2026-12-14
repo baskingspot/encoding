@@ -9,6 +9,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const utf = @import("utf");
+const testing = std.testing;
 
 pub const Encoding = @import("encoding.zig").Encoding;
 
@@ -54,8 +55,14 @@ pub const EncodeResult = struct {
     status: EncodeStatus,
     read: usize,
     written: usize,
-    /// With `.unmappable`, the character that cannot be encoded.
-    unmappable: u21 = 0,
+    /// With `.unmappable`, the character that cannot be encoded, else 0.
+    unmappable: u21,
+
+    /// A result other than `.unmappable`: the input was read, or the
+    /// output filled first.
+    pub fn init(status: EncodeStatus, src_read: usize, dst_written: usize) EncodeResult {
+        return .{ .status = status, .read = src_read, .written = dst_written, .unmappable = 0 };
+    }
 };
 
 /// A decoder's error mode, as the standard names them: "replacement"
@@ -532,13 +539,13 @@ test "put and unitsOf agree with std.unicode" {
         const n = put(u8, &buf, 0, cp);
         var want: [4]u8 = undefined;
         const m = try std.unicode.utf8Encode(cp, &want);
-        try std.testing.expectEqualSlices(u8, want[0..m], buf[0..n]);
-        try std.testing.expectEqual(n, unitsOf(u8, cp));
+        try testing.expectEqualSlices(u8, want[0..m], buf[0..n]);
+        try testing.expectEqual(n, unitsOf(u8, cp));
         var w: [2]u16 = undefined;
         const k = put(u16, &w, 0, cp);
-        try std.testing.expectEqual(k, unitsOf(u16, cp));
-        try std.testing.expectEqual(cp, readScalar(u16, w[0..k], 0).cp);
-        try std.testing.expectEqual(cp, readScalar(u8, buf[0..n], 0).cp);
+        try testing.expectEqual(k, unitsOf(u16, cp));
+        try testing.expectEqual(cp, readScalar(u16, w[0..k], 0).cp);
+        try testing.expectEqual(cp, readScalar(u8, buf[0..n], 0).cp);
     }
 }
 
@@ -552,8 +559,8 @@ test "read agrees with readScalar on every two- and three-byte prefix" {
             const want = readScalar(u8, s, 0);
             inline for (.{ 2, 3 }) |first| {
                 const got = read(u8, s, 0, first);
-                try std.testing.expectEqual(@as(u32, want.cp), got.cp);
-                try std.testing.expectEqual(want.len, got.len);
+                try testing.expectEqual(@as(u32, want.cp), got.cp);
+                try testing.expectEqual(want.len, got.len);
             }
         }
     };
@@ -561,36 +568,35 @@ test "read agrees with readScalar on every two- and three-byte prefix" {
 
 test "putNcr writes the shortest decimal" {
     var buf: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("&#0;", buf[0..putNcr(&buf, 0, 0).?]);
-    try std.testing.expectEqualStrings("&#8364;", buf[0..putNcr(&buf, 0, 0x20AC).?]);
-    try std.testing.expectEqualStrings("&#1114111;", buf[0..putNcr(&buf, 0, 0x10FFFF).?]);
-    try std.testing.expectEqual(@as(?usize, null), putNcr(buf[0..6], 0, 0x20AC));
+    try testing.expectEqualStrings("&#0;", buf[0..putNcr(&buf, 0, 0).?]);
+    try testing.expectEqualStrings("&#8364;", buf[0..putNcr(&buf, 0, 0x20AC).?]);
+    try testing.expectEqualStrings("&#1114111;", buf[0..putNcr(&buf, 0, 0x10FFFF).?]);
+    try testing.expectEqual(@as(?usize, null), putNcr(buf[0..6], 0, 0x20AC));
 }
 
 test "putBmp writes two or three bytes, or nothing when they do not fit" {
     var buf: [4]u8 = undefined;
-    try std.testing.expectEqualStrings("\xDF\xBF", buf[0..putBmp(u8, &buf, 0, 0x7FF)]);
-    try std.testing.expectEqualStrings("\xE0\xA0\x80", buf[0..putBmp(u8, &buf, 0, 0x800)]);
-    try std.testing.expectEqual(@as(usize, 0), putBmp(u8, &buf, 2, 0x800));
-    try std.testing.expectEqual(@as(usize, 2), putBmp(u8, &buf, 2, 0x7FF));
+    try testing.expectEqualStrings("\xDF\xBF", buf[0..putBmp(u8, &buf, 0, 0x7FF)]);
+    try testing.expectEqualStrings("\xE0\xA0\x80", buf[0..putBmp(u8, &buf, 0, 0x800)]);
+    try testing.expectEqual(@as(usize, 0), putBmp(u8, &buf, 2, 0x800));
+    try testing.expectEqual(@as(usize, 2), putBmp(u8, &buf, 2, 0x7FF));
     var units: [1]u16 = undefined;
-    try std.testing.expectEqual(@as(usize, 1), putBmp(u16, &units, 0, 0xFFFF));
-    try std.testing.expectEqual(@as(usize, 0), putBmp(u16, &units, 1, 0xFFFF));
+    try testing.expectEqual(@as(usize, 1), putBmp(u16, &units, 0, 0xFFFF));
+    try testing.expectEqual(@as(usize, 0), putBmp(u16, &units, 1, 0xFFFF));
 }
 
 test "utf8Step follows the standard's maximal subparts" {
-    const T = std.testing;
-    try T.expectEqual(Utf8Step{ .invalid = 1 }, utf8Step("\x80"));
-    try T.expectEqual(Utf8Step{ .invalid = 1 }, utf8Step("\xC0\x80"));
-    try T.expectEqual(Utf8Step{ .invalid = 1 }, utf8Step("\xE0\x80\x80"));
-    try T.expectEqual(Utf8Step{ .invalid = 2 }, utf8Step("\xE0\xA0\x41"));
-    try T.expectEqual(Utf8Step{ .invalid = 1 }, utf8Step("\xED\xA0\x80"));
-    try T.expectEqual(Utf8Step{ .incomplete = 2 }, utf8Step("\xF0\x90"));
-    try T.expectEqual(Utf8Step{ .invalid = 3 }, utf8Step("\xF0\x90\x80\x41"));
-    try T.expectEqual(Utf8Step{ .invalid = 1 }, utf8Step("\xF5\x80"));
-    try T.expectEqual(@as(u21, 0x10FFFF), utf8Step("\xF4\x8F\xBF\xBF").scalar.cp);
-    try T.expectEqual(@as(usize, 2), incompleteTail(u8, "ab\xF0\x90"));
-    try T.expectEqual(@as(usize, 0), incompleteTail(u8, "ab\xF0\x90\x80\x80"));
-    try T.expectEqual(@as(usize, 0), incompleteTail(u8, "ab\xC0"));
-    try T.expectEqual(@as(usize, 1), incompleteTail(u16, &.{ 0x41, 0xD800 }));
+    try testing.expectEqual(Utf8Step{ .invalid = 1 }, utf8Step("\x80"));
+    try testing.expectEqual(Utf8Step{ .invalid = 1 }, utf8Step("\xC0\x80"));
+    try testing.expectEqual(Utf8Step{ .invalid = 1 }, utf8Step("\xE0\x80\x80"));
+    try testing.expectEqual(Utf8Step{ .invalid = 2 }, utf8Step("\xE0\xA0\x41"));
+    try testing.expectEqual(Utf8Step{ .invalid = 1 }, utf8Step("\xED\xA0\x80"));
+    try testing.expectEqual(Utf8Step{ .incomplete = 2 }, utf8Step("\xF0\x90"));
+    try testing.expectEqual(Utf8Step{ .invalid = 3 }, utf8Step("\xF0\x90\x80\x41"));
+    try testing.expectEqual(Utf8Step{ .invalid = 1 }, utf8Step("\xF5\x80"));
+    try testing.expectEqual(@as(u21, 0x10FFFF), utf8Step("\xF4\x8F\xBF\xBF").scalar.cp);
+    try testing.expectEqual(@as(usize, 2), incompleteTail(u8, "ab\xF0\x90"));
+    try testing.expectEqual(@as(usize, 0), incompleteTail(u8, "ab\xF0\x90\x80\x80"));
+    try testing.expectEqual(@as(usize, 0), incompleteTail(u8, "ab\xC0"));
+    try testing.expectEqual(@as(usize, 1), incompleteTail(u16, &.{ 0x41, 0xD800 }));
 }

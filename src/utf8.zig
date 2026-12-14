@@ -21,12 +21,12 @@ const native_to_utf8 = if (little) utf.convert.utf16leToUtf8 else utf.convert.ut
 pub const Decoder = struct {
     /// The start of a character the previous call's input cut off: a
     /// prefix of a well-formed sequence, up to three bytes.
-    pending: [3]u8 = undefined,
-    pending_len: u8 = 0,
+    pending: [3]u8,
+    pending_len: u8,
 
     pub fn init(e: Encoding) Decoder {
         _ = e;
-        return .{};
+        return .{ .pending = undefined, .pending_len = 0 };
     }
 
     pub fn decode(
@@ -191,11 +191,11 @@ pub const Encoder = struct {
         _ = mode;
         if (Unit == u8) {
             const r = decodeBody(u8, src, dst, true, .replacement);
-            return .{
-                .status = if (r.status == .output_full) .output_full else .input_empty,
-                .read = r.read,
-                .written = r.written,
-            };
+            return EncodeResult.init(
+                if (r.status == .output_full) .output_full else .input_empty,
+                r.read,
+                r.written,
+            );
         }
         var i: usize = 0;
         var o: usize = 0;
@@ -216,10 +216,10 @@ pub const Encoder = struct {
             // An unpaired surrogate, a pair the window cuts, or too little
             // room for a window.
             const s = codec.readScalar(u16, src, i);
-            o += codec.tryPut(u8, dst, o, s.cp) orelse return .{ .status = .output_full, .read = i, .written = o };
+            o += codec.tryPut(u8, dst, o, s.cp) orelse return EncodeResult.init(.output_full, i, o);
             i += s.len;
         }
-        return .{ .status = .input_empty, .read = i, .written = o };
+        return EncodeResult.init(.input_empty, i, o);
     }
 
     pub fn maxLen(e: *const Encoder, comptime Unit: type, n: usize, mode: codec.EncoderMode) ?usize {
