@@ -8,8 +8,8 @@
         .encoding = .{ .path = "../.." },
         // The arms' benchmark loop; the release bench/build.zig.zon pins.
         .testingx = .{
-            .url = "https://baskingspot.dev/testingx/v0.4.0.tar.gz",
-            .hash = "testingx-0.4.0-ib95-2JkAwDVM639ma-akYafT4bdewLfpFaAEnLBzQXG",
+            .url = "https://baskingspot.dev/testingx/v0.6.0.tar.gz",
+            .hash = "testingx-0.6.0-ib95-yaGAwC1_nvSTOk8ktbCgVfBtDAVTCjNKgXRxBeo",
         },
     },
     .paths = .{

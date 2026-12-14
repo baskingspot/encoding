@@ -39,6 +39,7 @@ Docs split by reader. `README.md`, `CHANGELOG.md`, and `THIRD_PARTY.md` are for 
 ## Rules
 
 - Commit messages are one line, `area: summary`, and every commit is signed. Do not rewrite pushed history. A change made for a measurement adds a short body that names its `docs/slop/results/` file and gives the headline number.
+- Write `std.lang` and `std.lang.Optimize` (`.debug`, `.safe`, `.fast`, `.small`), not `std.builtin` and `OptimizeMode`, which Zig 0.17 deprecates.
 - Gate commands on their exit codes, and claim only what you ran.
 - `just fmt` formats Zig, Nix, Markdown, and the justfile; `just lint` checks them and lints the workflows with actionlint and zizmor.
 - Implement from the standard, not by translating encoding_rs's or anyone's source. Other libraries are oracles and benchmarks.

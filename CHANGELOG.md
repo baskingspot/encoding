@@ -42,3 +42,5 @@ All notable changes to encoding are recorded here. The format follows
 ### Removed
 
 - Zig 0.16 support: the package now requires Zig 0.17, and `build.zig.zon` names 0.17.0 as the minimum.
+- The `src/compat.zig`-style shims and deprecated spellings that kept a 0.16 build compiling: the code uses Zig 0.17's `field_names`, `field_types`, `@splat`, `@backingInt`, `Allocator.print`, and `mem.print` directly, and writes `std.lang` and `std.lang.Optimize` (`.debug`, `.safe`, `.fast`, `.small`) where it said `std.builtin` and `OptimizeMode`. Nothing changes in the API.
+- The 0.16-compatible dependency pins: `testingx` v0.4.0 and `utf` v0.2.4 carried compat shims for 0.16. `build.zig.zon` now pins testingx v0.6.0 and utf's 0.17-only revision 11c2a61. Nothing changes in the API.

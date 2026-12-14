@@ -68,7 +68,7 @@ pub fn build(b: *std.Build) void {
     const gen_mod = b.createModule(.{
         .root_source_file = b.path("gen/main.zig"),
         .target = host,
-        .optimize = .ReleaseSafe,
+        .optimize = .safe,
     });
     const gen = b.addExecutable(.{ .name = "gen", .root_module = gen_mod });
     const gen_tests = b.addTest(.{ .root_module = gen_mod, .test_runner = runner });
@@ -184,17 +184,17 @@ pub fn build(b: *std.Build) void {
     // The package as WebAssembly, for the web-platform-tests harness
     // (test/wpt/), which runs it under Node.
     const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm64, .os_tag = .freestanding });
-    const wasm_utf = b.dependency("utf", .{ .target = wasm_target, .optimize = .ReleaseSafe }).module("utf");
+    const wasm_utf = b.dependency("utf", .{ .target = wasm_target, .optimize = .safe }).module("utf");
     const wasm = b.addExecutable(.{
         .name = "encoding",
         .root_module = b.createModule(.{
             .root_source_file = b.path("test/wpt/wasm.zig"),
             .target = wasm_target,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
             .imports = &.{.{ .name = "encoding", .module = b.createModule(.{
                 .root_source_file = b.path("src/root.zig"),
                 .target = wasm_target,
-                .optimize = .ReleaseSafe,
+                .optimize = .safe,
                 .imports = &.{.{ .name = "utf", .module = wasm_utf }},
             }) }},
         }),
@@ -211,7 +211,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("gen/detect/train.zig"),
             .target = host,
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
             .imports = &.{
                 .{ .name = "index", .module = b.createModule(.{
                     .root_source_file = b.path("gen/index.zig"),

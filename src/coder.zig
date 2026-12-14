@@ -133,7 +133,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
     }
     var names: [family_names.len][]const u8 = undefined;
     var types: [family_names.len]type = undefined;
-    var attrs: [family_names.len]std.builtin.Type.Union.FieldAttributes = undefined;
+    var attrs: [family_names.len]std.lang.Type.Union.FieldAttributes = undefined;
     // The family's one encoding in the set, if it has just one.
     var known: [family_names.len]?Encoding = undefined;
     var n: usize = 0;

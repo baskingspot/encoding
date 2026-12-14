@@ -4,6 +4,7 @@
 //! `none` copies stdin to stdout, the baseline the others are net of.
 
 const std = @import("std");
+
 const variant = @import("options").variant;
 
 // ziglint-ignore: Z028 -- `none` imports no encoding module
