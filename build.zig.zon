@@ -39,11 +39,9 @@
             .hash = "testingx-0.6.0-ib95-yaGAwC1_nvSTOk8ktbCgVfBtDAVTCjNKgXRxBeo",
             .lazy = true,
         },
-        // 11c2a61 is utf's first 0.17-only revision; the v0.2.4 release
-        // still carried the 0.16 shim layer, and there is no v0.2.5.
         .utf = .{
-            .url = "git+https://github.com/baskingspot/utf#11c2a6133c53d995e952ef5bf6170fda92f95351",
-            .hash = "utf-0.2.4-2GlLtiNACADBytdIuRevtXHuVm_0Anvbye5aA5MNmvS_",
+            .url = "https://baskingspot.dev/utf/v0.2.5.tar.gz",
+            .hash = "utf-0.2.5-2GlLtmVCCACtTZOtd04SbaB1kPKW7Cp0_iBKQdTiqr0w",
         },
     },
     // Specifies the set of files and directories that are included in this package.

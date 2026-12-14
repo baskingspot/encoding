@@ -14,10 +14,10 @@ test:
     zig build test --summary all
     zig build test -Doptimize=ReleaseSafe --summary all
 
-[doc("The tests on big-endian s390x under qemu")]
+[doc("The tests on big-endian s390x under qemu: the exhaustive single-byte index test takes about 24 minutes there, past testingx's 10-minute default, so it gets 45")]
 [group("test")]
 test-big-endian:
-    zig build test -Dtarget=s390x-linux-musl -fqemu -Doptimize=ReleaseSafe --summary all
+    TESTINGX_TIMEOUT=45m zig build test -Dtarget=s390x-linux-musl -fqemu -Doptimize=ReleaseSafe --summary all
 
 [doc("The tests on aarch64 under qemu, where single-byte decode looks blocks up with NEON")]
 [group("test")]
