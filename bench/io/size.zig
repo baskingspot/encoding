@@ -6,6 +6,7 @@
 //! adapter over the same type.
 
 const std = @import("std");
+
 const variant = @import("options").variant;
 
 // ziglint-ignore: Z028 -- `none` imports no encoding module

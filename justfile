@@ -47,7 +47,7 @@ gen:
 lint:
     ziglint
     baskingspot-lint src
-    zig fmt --check {{ zig_dirs }} test/oracle/compare.zig
+    ziglint fmt --check {{ zig_dirs }} test/oracle/compare.zig
     cargo fmt --check --manifest-path test/oracle/rs/Cargo.toml
     cargo fmt --check --manifest-path bench/rust/Cargo.toml
     cargo fmt --check --manifest-path test/detect/rs/Cargo.toml
@@ -61,7 +61,7 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    zig fmt {{ zig_dirs }}
+    ziglint fmt {{ zig_dirs }}
     cargo fmt --manifest-path test/oracle/rs/Cargo.toml
     cargo fmt --manifest-path bench/rust/Cargo.toml
     cargo fmt --manifest-path test/detect/rs/Cargo.toml

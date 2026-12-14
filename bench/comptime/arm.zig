@@ -212,8 +212,7 @@ fn encodings(io: Io, gpa: mem.Allocator) ![]const []const u8 {
 /// inputs count in RSS.
 fn load(name: []const u8, io: Io, gpa: mem.Allocator) ![]Input {
     const scratch = std.heap.smp_allocator;
-    // ziglint-ignore: Z011 -- 0.16 has no Allocator.print
-    const path = try std.fmt.allocPrint(gpa, corpus ++ "/{s}", .{name});
+    const path = try gpa.print(corpus ++ "/{s}", .{name});
     var dir = Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| {
         std.debug.print("" ++ arm ++ ": open {s}: {t} (run `just bench-corpus`)\n", .{ path, err });
         return err;
@@ -226,8 +225,7 @@ fn load(name: []const u8, io: Io, gpa: mem.Allocator) ![]Input {
         const stem = try gpa.dupe(u8, entry.name[0 .. entry.name.len - 4]);
         const bin = try dir.readFileAlloc(io, entry.name, scratch, .unlimited);
         defer scratch.free(bin);
-        // ziglint-ignore: Z011 -- 0.16 has no Allocator.print
-        const utf8 = try dir.readFileAlloc(io, try std.fmt.allocPrint(gpa, "{s}.utf8", .{stem}), scratch, .unlimited);
+            const utf8 = try dir.readFileAlloc(io, try gpa.print("{s}.utf8", .{stem}), scratch, .unlimited);
         defer scratch.free(utf8);
         const units = try scratch.alloc(u16, utf8.len);
         defer scratch.free(units);

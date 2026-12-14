@@ -2,8 +2,9 @@
 //! encoding's name, BOM sniffing, and output encodings.
 
 const std = @import("std");
-const labels = @import("tables/labels.zig");
+
 const codecs = @import("codecs.zig");
+const labels = @import("tables/labels.zig");
 
 /// An encoding: every encoding in the WHATWG Encoding Standard, in the
 /// standard's order, then the IBM code pages outside it.
@@ -79,7 +80,7 @@ pub const Encoding = enum(u8) {
     /// `"Shift_JIS"`, or `"windows-1252"`; `"IBM437"` and `"IBM850"` for
     /// the code pages outside it.
     pub fn name(e: Encoding) []const u8 {
-        return name_table[@intFromEnum(e)];
+        return name_table[@backingInt(e)];
     }
 
     /// The standard's "get an output encoding": UTF-8 for replacement,
@@ -95,7 +96,7 @@ pub const Encoding = enum(u8) {
     /// encoder. Every encoding will be; until then `Decoder.init` and
     /// `Encoder.init` panic on one that is not.
     pub fn isImplemented(e: Encoding) bool {
-        return codecs.family_of[@intFromEnum(e)] != null;
+        return codecs.family_of[@backingInt(e)] != null;
     }
 
     /// A byte order mark and the encoding it names.
@@ -117,13 +118,13 @@ pub const Encoding = enum(u8) {
 };
 
 const name_table = blk: {
-    const n = @typeInfo(Encoding).@"enum".fields.len;
+    const n = @typeInfo(Encoding).@"enum".field_names.len;
     var t: [n][]const u8 = @splat("");
-    for (labels.names) |entry| t[@intFromEnum(entry.encoding)] = entry.name;
-    t[@intFromEnum(Encoding.ibm437)] = "IBM437";
-    t[@intFromEnum(Encoding.ibm850)] = "IBM850";
+    for (labels.names) |entry| t[@backingInt(entry.encoding)] = entry.name;
+    t[@backingInt(Encoding.ibm437)] = "IBM437";
+    t[@backingInt(Encoding.ibm850)] = "IBM850";
     for (t, 0..) |s, i| {
-        if (s.len == 0) @compileError("no name for " ++ @tagName(@as(Encoding, @enumFromInt(i))));
+        if (s.len == 0) @compileError("no name for " ++ @tagName(@as(Encoding, @fromBackingInt(@intCast(i)))));
     }
     break :blk t;
 };
@@ -144,7 +145,7 @@ test "forLabel trims ASCII whitespace and ignores ASCII case" {
     try testing.expectEqual(@as(?Encoding, null), Encoding.forLabel(""));
     try testing.expectEqual(@as(?Encoding, null), Encoding.forLabel("utf-7"));
     try testing.expectEqual(@as(?Encoding, null), Encoding.forLabel("ibm437"));
-    try testing.expectEqual(@as(?Encoding, null), Encoding.forLabel("x" ** 64));
+    try testing.expectEqual(@as(?Encoding, null), Encoding.forLabel(&@as([64]u8, @splat('x'))));
 }
 
 test "every label maps back to its encoding, and names are labels" {

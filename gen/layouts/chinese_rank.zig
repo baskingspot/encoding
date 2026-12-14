@@ -7,12 +7,12 @@
 //! block's base plus the count of bits below it.
 
 const std = @import("std");
+const Writer = std.Io.Writer;
+const Allocator = std.mem.Allocator;
+
 const index = @import("../index.zig");
 const layouts = @import("../layouts.zig");
 const MultiByte = @import("../sources.zig").MultiByte;
-
-const Allocator = std.mem.Allocator;
-const Writer = std.Io.Writer;
 
 /// One past the last pointer, and the plane of every code point above
 /// U+FFFF (0 if there are none; two planes are not supported).

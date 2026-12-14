@@ -7,13 +7,14 @@
 //! checks as its `reader` and `writer` targets.
 
 const std = @import("std");
-const encoding = @import("encoding");
-const props = @import("props");
-const Encoding = encoding.Encoding;
-const Decoder = encoding.Decoder;
-const Encoder = encoding.Encoder;
 const Reader = std.Io.Reader;
 const Writer = std.Io.Writer;
+
+const encoding = @import("encoding");
+const Decoder = encoding.Decoder;
+const Encoder = encoding.Encoder;
+const Encoding = encoding.Encoding;
+const props = @import("props");
 
 pub const Error = error{PropertyFailed} || std.mem.Allocator.Error;
 

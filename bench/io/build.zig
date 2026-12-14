@@ -7,6 +7,7 @@
 //!     zig build sizes -Doptimize=M    the link-size programs, into zig-out/bin/size-*
 
 const std = @import("std");
+
 const Variant = @import("size.zig").Variant;
 
 pub fn build(b: *std.Build) void {

@@ -38,3 +38,7 @@ All notable changes to encoding are recorded here. The format follows
 ### Fixed
 
 - Decoding UTF-16LE or UTF-16BE with many unpaired surrogates is linear in the input: it was quadratic.
+
+### Removed
+
+- Zig 0.16 support: the package now requires Zig 0.17, and `build.zig.zon` names 0.17.0 as the minimum.

@@ -29,14 +29,16 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+
 const utf = @import("utf");
+
 const codec = @import("codec.zig");
-const tables = @import("tables/single_byte.zig");
-const Encoding = codec.Encoding;
+const block = codec.ascii_block;
 const DecodeResult = codec.DecodeResult;
 const EncodeResult = codec.EncodeResult;
+const Encoding = codec.Encoding;
+const tables = @import("tables/single_byte.zig");
 
-const block = codec.ascii_block;
 const V = @Vector(block, u8);
 const W = @Vector(block, u16);
 /// Two blocks of bytes: AVX2's `vpshufb` looks up the low and the high
@@ -368,7 +370,9 @@ inline fn gatherBlock(table: *const Table, s: *const [block]u8) W {
     inline for (&q, 0..) |*x, g| {
         x.* = 0;
         inline for (0..4) |j| {
-            const at = if (codec.native_endian == .little) 16 * j else 48 - 16 * j;
+            // Zig 0.17 bitcasts element 0 to the low bits on either byte
+            // order, so a lane's shift is the same on both.
+            const at = 16 * j;
             x.* |= @as(u64, table[s[4 * g + j] & 0x7F]) << at;
         }
     }
@@ -432,7 +436,7 @@ pub const Encoder = struct {
         // lane numbers instead, some forty instructions on AVX2.
         const bits: u128 = @bitCast(table == @as(T, @splat(cp)));
         if (bits == 0) return 0;
-        const i = if (codec.native_endian == .little) @ctz(bits) else @clz(bits);
+        const i = @ctz(bits);
         return 0x80 + @as(u8, i);
     }
 
@@ -576,12 +580,12 @@ pub const Encoder = struct {
 const testing = std.testing;
 
 test "windows-1252 both ways" {
-    var d = Decoder.init(.windows_1252);
+    var d: Decoder = .init(.windows_1252);
     var out: [16]u8 = undefined;
     const r = d.decode(u8, "a\x80\x81\xff", &out, true, .replacement);
     try testing.expectEqual(DecodeResult{ .status = .input_empty, .read = 4, .written = 8 }, r);
     try testing.expectEqualStrings("a\u{20AC}\u{81}\u{FF}", out[0..r.written]);
-    var e = Encoder.init(.windows_1252);
+    var e: Encoder = .init(.windows_1252);
     var bytes: [16]u8 = undefined;
     const w = e.encode(u8, "a\u{20AC}\u{FF}\u{3042}", &bytes, true, .html);
     try testing.expectEqualStrings("a\x80\xff&#12354;", bytes[0..w.written]);
@@ -590,7 +594,7 @@ test "windows-1252 both ways" {
 }
 
 test "an unmapped byte is an error" {
-    var d = Decoder.init(.windows_1253);
+    var d: Decoder = .init(.windows_1253);
     var out: [16]u16 = undefined;
     // 0xAA has no code point in windows-1253.
     try testing.expectEqual(
@@ -602,7 +606,7 @@ test "an unmapped byte is an error" {
 }
 
 test "output_full leaves the character that does not fit" {
-    var d = Decoder.init(.windows_1252);
+    var d: Decoder = .init(.windows_1252);
     var out: [3]u8 = undefined;
     try testing.expectEqual(
         DecodeResult{ .status = .output_full, .read = 1, .written = 1 },
@@ -612,8 +616,8 @@ test "output_full leaves the character that does not fit" {
 
 test "a whole block: NUL stays NUL, an unmapped byte is U+FFFD or the error's lane" {
     // 0xAA has no code point in windows-1253; 0xC1 is U+0391.
-    const src = "\x00a\xc1\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xaa\x00\xc1" ++ "\x00" ** 16;
-    var d = Decoder.init(.windows_1253);
+    const src = "\x00a\xc1\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xaa\x00\xc1" ++ @as([16]u8, @splat(0));
+    var d: Decoder = .init(.windows_1253);
     var out: [32]u16 = undefined;
     const r = d.decode(u16, src, &out, true, .replacement);
     try testing.expectEqual(DecodeResult{ .status = .input_empty, .read = 32, .written = 32 }, r);
@@ -632,7 +636,7 @@ test "a whole block: NUL stays NUL, an unmapped byte is U+FFFD or the error's la
         DecodeResult{ .status = .malformed, .read = 14, .written = 14 },
         d.decode(u8, src, &bytes, true, .fatal),
     );
-    var e = Encoder.init(.windows_1253);
+    var e: Encoder = .init(.windows_1253);
     var back: [32]u8 = undefined;
     const w = e.encode(u16, &want, &back, true, .fatal);
     try testing.expectEqual(EncodeResult{ .status = .unmappable, .read = 14, .written = 13, .unmappable = 0xFFFD }, w);
@@ -644,7 +648,7 @@ test "every table entry at every lane of a block, both modes" {
     // patch must both give.
     inline for (encodings) |e| {
         const table = tableOf(e);
-        var d = Decoder.init(e);
+        var d: Decoder = .init(e);
         for (0..block) |r| {
             var src: [128]u8 = undefined;
             for (&src, 0..) |*b, i| b.* = @intCast(0x80 + (i + r) % 128);

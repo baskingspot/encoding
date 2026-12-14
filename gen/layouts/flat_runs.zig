@@ -3,6 +3,7 @@
 //! rank encode table with runs (runs.zig).
 
 const std = @import("std");
+
 const index = @import("../index.zig");
 const MultiByte = @import("../sources.zig").MultiByte;
 const chinese_rank = @import("chinese_rank.zig");

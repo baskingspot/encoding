@@ -26,10 +26,11 @@
 
 const std = @import("std");
 const Io = std.Io;
-const encoding = @import("encoding");
-const options = @import("score_options");
-const Encoding = encoding.Encoding;
 const linux = std.os.linux;
+
+const encoding = @import("encoding");
+const Encoding = encoding.Encoding;
+const options = @import("score_options");
 
 const Detector = if (options.variant) encoding.detect.DetectorWith(variant_tables) else encoding.Detector;
 // The module exists only with -Ddetect-tables.
@@ -159,7 +160,7 @@ pub fn main(init: std.process.Init) !u8 {
             for (samples) |s| if (s.kind == 'd') {
                 var d: Detector = .init();
                 d.feed(s.bytes);
-                sink ^= @intFromEnum(d.guess(.{}).encoding);
+                sink ^= @backingInt(d.guess(.{}).encoding);
             };
         }
         const secs = @as(f64, @floatFromInt(nowNs() - start)) / 1e9;
@@ -174,7 +175,7 @@ pub fn main(init: std.process.Init) !u8 {
             for (samples) |s| if (s.kind == 'w' and s.length == 32) {
                 var d: Detector = .init();
                 d.feed(s.bytes);
-                sink ^= @intFromEnum(d.guess(.{}).encoding);
+                sink ^= @backingInt(d.guess(.{}).encoding);
                 calls += 1;
             };
         }
@@ -238,7 +239,7 @@ fn report(
     var encs: std.ArrayList([]const u8) = .empty;
     var by_enc: std.array_hash_map.String([]Tally) = .empty;
     for (samples, 0..) |s, i| {
-        const key = try std.fmt.allocPrint(gpa, "{s} {s}", .{ s.lang, s.encoding });
+        const key = try gpa.print("{s} {s}", .{ s.lang, s.encoding });
         const kt = try by_key.getOrPut(gpa, key);
         if (!kt.found_existing) {
             kt.value_ptr.* = try gpa.alloc(Tally, arms.len);

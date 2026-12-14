@@ -24,11 +24,12 @@
 //! anything. Build it in ReleaseSafe, so safety checks fire.
 
 const std = @import("std");
-const encoding = @import("encoding");
-const props = @import("props");
-const adapters = @import("adapters");
-const Encoding = encoding.Encoding;
 const linux = std.os.linux;
+
+const adapters = @import("adapters");
+const encoding = @import("encoding");
+const Encoding = encoding.Encoding;
+const props = @import("props");
 
 const max_input = 1 << 16;
 
@@ -295,8 +296,8 @@ fn childLoop(opts: Options, shared: *Shared, deadline: i64, corpus: []const []co
         const target = opts.targets[combo % opts.targets.len];
         const enc = opts.encodings[combo / opts.targets.len];
         shared.done = iter;
-        shared.target = @intFromEnum(target);
-        shared.encoding = @intFromEnum(enc);
+        shared.target = @backingInt(target);
+        shared.encoding = @backingInt(enc);
         runOne(prng.random(), target, enc, shared, corpus) catch |err| {
             std.debug.print("{t} {s}: {t}\n", .{ target, enc.name(), err });
             linux.exit_group(4);
@@ -312,11 +313,12 @@ fn waitChild(shared: *Shared, pid: linux.pid_t, timeout: i64) Status {
     var last = @atomicLoad(u64, &shared.heartbeat, .seq_cst);
     var since = nowMs();
     while (true) {
-        var status: u32 = 0;
-        const rc = linux.waitpid(pid, &status, linux.W.NOHANG);
+        var raw: i32 = 0;
+        const rc = linux.waitpid(pid, &raw, linux.W.NOHANG);
+        const status: u32 = @bitCast(raw);
         if (rc == pid) {
             if (linux.W.IFEXITED(status)) return .{ .exited = linux.W.EXITSTATUS(status) };
-            return .{ .signaled = @intFromEnum(linux.W.TERMSIG(status)) };
+            return .{ .signaled = @backingInt(linux.W.TERMSIG(status)) };
         }
         const beat = @atomicLoad(u64, &shared.heartbeat, .seq_cst);
         if (beat != last) {
@@ -324,7 +326,7 @@ fn waitChild(shared: *Shared, pid: linux.pid_t, timeout: i64) Status {
             since = nowMs();
         } else if (nowMs() - since > timeout) {
             _ = linux.kill(pid, .KILL);
-            _ = linux.waitpid(pid, &status, 0);
+            _ = linux.waitpid(pid, &raw, 0);
             return .hung;
         }
         sleepMs(5);
@@ -357,7 +359,7 @@ fn supervise(opts_in: Options) !u8 {
     const corpus = try loadCorpus();
     const cwd = std.Io.Dir.cwd();
     try cwd.createDirPath(io, opts.out);
-    const log_path = try std.fmt.allocPrintSentinel(gpa, "{s}/child.log", .{opts.out}, 0);
+    const log_path = try gpa.printSentinel("{s}/child.log", .{opts.out}, 0);
     const start = nowMs();
     const deadline = start + @as(i64, @intCast(opts.seconds)) * 1000;
     std.debug.print("fuzz: seed {d}, {d}s, {d} targets x {d} encodings, {d} corpus files\n", .{
@@ -383,31 +385,31 @@ fn supervise(opts_in: Options) !u8 {
 }
 
 fn record(opts: Options, shared: *Shared, status: Status, log_path: [:0]const u8) !void {
-    const target: Target = @enumFromInt(shared.target);
-    const enc: Encoding = @enumFromInt(shared.encoding);
+    const target: Target = @fromBackingInt(@intCast(shared.target));
+    const enc: Encoding = @fromBackingInt(@intCast(shared.encoding));
     const cwd = std.Io.Dir.cwd();
-    const dir = try std.fmt.allocPrint(gpa, "{s}/findings", .{opts.out});
+    const dir = try gpa.print("{s}/findings", .{opts.out});
     try cwd.createDirPath(io, dir);
-    const base = try std.fmt.allocPrint(gpa, "{s}/{t}-{s}-{d}", .{ dir, target, enc.name(), shared.done });
+    const base = try gpa.print("{s}/{t}-{s}-{d}", .{ dir, target, enc.name(), shared.done });
     const log = cwd.readFileAlloc(io, log_path, gpa, .limited(1 << 20)) catch "";
     std.debug.print("FINDING: {t} {s}, iteration {d}, {any}\n{s}\n", .{ target, enc.name(), shared.done, status, log });
     const data8 = try gpa.dupe(u8, shared.data8[0..shared.len8]);
-    try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(gpa, "{s}.log", .{base}), .data = log });
+    try cwd.writeFile(io, .{ .sub_path = try gpa.print("{s}.log", .{base}), .data = log });
     switch (target) {
         .decode => {
-            try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(gpa, "{s}.input", .{base}), .data = data8 });
+            try cwd.writeFile(io, .{ .sub_path = try gpa.print("{s}.input", .{base}), .data = data8 });
             const min = try minimize(enc, data8, log_path);
-            try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(gpa, "{s}.min", .{base}), .data = min });
+            try cwd.writeFile(io, .{ .sub_path = try gpa.print("{s}.min", .{base}), .data = min });
             std.debug.print("  input {d} bytes, minimized to {d}: {s}.min\n", .{ data8.len, min.len, base });
         },
         .detect, .reader => {
-            try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(gpa, "{s}.input", .{base}), .data = data8 });
+            try cwd.writeFile(io, .{ .sub_path = try gpa.print("{s}.input", .{base}), .data = data8 });
             std.debug.print("  input: {s}.input\n", .{base});
         },
         .encode, .writer => {
-            try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(gpa, "{s}.utf8", .{base}), .data = data8 });
+            try cwd.writeFile(io, .{ .sub_path = try gpa.print("{s}.utf8", .{base}), .data = data8 });
             const data16 = std.mem.sliceAsBytes(shared.data16[0..shared.len16]);
-            try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(gpa, "{s}.utf16", .{base}), .data = data16 });
+            try cwd.writeFile(io, .{ .sub_path = try gpa.print("{s}.utf16", .{base}), .data = data16 });
             std.debug.print("  input: {s}.utf8 and {s}.utf16\n", .{ base, base });
         },
     }
@@ -420,8 +422,9 @@ fn stillFails(enc: Encoding, input: []const u8, log_path: [:0]const u8) bool {
         props.checkDecoder(gpa, prng.random(), enc, input, .{}) catch linux.exit_group(4);
         linux.exit_group(0);
     };
-    var status: u32 = 0;
-    _ = linux.waitpid(pid, &status, 0);
+    var raw: i32 = 0;
+    _ = linux.waitpid(pid, &raw, 0);
+    const status: u32 = @bitCast(raw);
     return !(linux.W.IFEXITED(status) and linux.W.EXITSTATUS(status) == 0);
 }
 

@@ -26,6 +26,7 @@
 //! docs/slop/adding-an-encoding.md has the rest of the contract.
 
 const std = @import("std");
+
 const codec = @import("codec.zig");
 const Encoding = codec.Encoding;
 
@@ -49,21 +50,21 @@ pub const families = .{
     .euc_kr = @import("euc_kr.zig"), // ziglint-ignore: Z028
 };
 
-const family_fields = @typeInfo(@TypeOf(families)).@"struct".fields;
+const family_names = @typeInfo(@TypeOf(families)).@"struct".field_names;
 
 /// One tag per family.
 pub const Family = std.meta.FieldEnum(@TypeOf(families));
 
-const encoding_count = @typeInfo(Encoding).@"enum".fields.len;
+const encoding_count = @typeInfo(Encoding).@"enum".field_names.len;
 
 /// The family that decodes each encoding, or null for one not implemented
 /// yet.
 pub const family_of: [encoding_count]?Family = blk: {
     var t: [encoding_count]?Family = @splat(null);
-    for (family_fields) |f| {
-        for (@field(families, f.name).encodings) |e| {
-            if (t[@intFromEnum(e)] != null) @compileError("two families decode " ++ @tagName(e));
-            t[@intFromEnum(e)] = @field(Family, f.name);
+    for (family_names) |name| {
+        for (@field(families, name).encodings) |e| {
+            if (t[@backingInt(e)] != null) @compileError("two families decode " ++ @tagName(e));
+            t[@backingInt(e)] = @field(Family, name);
         }
     }
     break :blk t;
@@ -78,7 +79,7 @@ pub const implemented = blk: {
     var i: usize = 0;
     for (family_of, 0..) |f, e| {
         if (f == null) continue;
-        list[i] = @enumFromInt(e);
+        list[i] = @fromBackingInt(@intCast(e));
         i += 1;
     }
     break :blk list;

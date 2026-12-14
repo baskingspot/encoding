@@ -1,6 +1,7 @@
 const std = @import("std");
-const sources = @import("gen/sources.zig");
+
 const layouts = @import("gen/layouts.zig");
+const sources = @import("gen/sources.zig");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -11,6 +12,10 @@ pub fn build(b: *std.Build) void {
     // utf's run-time choice of x86-64 SIMD kernels; unset, utf's default:
     // on for a generic x86-64 CPU, off for a native or named one.
     const dispatch = b.option(bool, "dispatch", "Pick utf's x86-64 SIMD kernels at run time (default: utf's)");
+    // Zig 0.17 dropped Build.Graph.random_seed, so the randomized checks get
+    // a fixed seed, reproducibly, unless -Dseed names another. Registered
+    // before the lazy-dependency return so the first configure pass knows it.
+    const seed = b.fmt("--seed=0x{x}", .{b.option(u32, "seed", "The randomized checks' seed") orelse 0x5eed});
     const utf_dep = b.dependency("utf", .{ .target = target, .optimize = optimize, .dispatch = dispatch });
     const utf = utf_dep.module("utf");
     const mod = b.addModule("encoding", .{
@@ -25,12 +30,11 @@ pub fn build(b: *std.Build) void {
     // Every step below needs testingx, which is lazy so a consumer never
     // fetches it. On the first configure pass it is not fetched yet, and the
     // build runner fetches it and reruns this script.
-    const testingx_dep = b.lazyDependency("testingx", .{ .target = target }) orelse return;
+    const testingx_dep = (b.dependencyLazy("testingx", .{ .target = target }) catch null) orelse return;
     const runner: std.Build.Step.Compile.TestRunner = .{
         .path = testingx_dep.path("src/runner.zig"),
         .mode = .simple,
     };
-    const seed = b.fmt("--seed=0x{x}", .{b.graph.random_seed});
     const test_step = b.step(
         "test",
         "Run the unit tests, the table checks against the indexes, and the streaming checks",
@@ -89,7 +93,7 @@ pub fn build(b: *std.Build) void {
     const rodata = b.addRunArtifact(gen);
     rodata.setCwd(b.path("."));
     rodata.addArg("rodata");
-    if (b.args) |args| rodata.addArgs(args);
+    rodata.addPassthruArgs();
     b.step("rodata", "Count the generated tables' bytes in each binary given after --").dependOn(&rodata.step);
 
     // Every multi-byte index in every layout, generated into the cache and

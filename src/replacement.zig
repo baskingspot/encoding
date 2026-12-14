@@ -5,9 +5,10 @@
 
 const std = @import("std");
 const testing = std.testing;
+
 const codec = @import("codec.zig");
-const Encoding = codec.Encoding;
 const DecodeResult = codec.DecodeResult;
+const Encoding = codec.Encoding;
 
 pub const encodings = [_]Encoding{.replacement};
 
@@ -49,7 +50,7 @@ pub const Decoder = struct {
 };
 
 test "one U+FFFD for the whole stream" {
-    var d = Decoder.init(.replacement);
+    var d: Decoder = .init(.replacement);
     var out: [8]u8 = undefined;
     try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 0, .written = 0 },

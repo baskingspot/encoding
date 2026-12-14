@@ -15,10 +15,11 @@
 //! Each check returns `error.PropertyFailed` after printing what differs.
 
 const std = @import("std");
+
 const encoding = @import("encoding");
-const Encoding = encoding.Encoding;
 const Decoder = encoding.Decoder;
 const Encoder = encoding.Encoder;
+const Encoding = encoding.Encoding;
 
 pub const Error = error{PropertyFailed} || std.mem.Allocator.Error;
 

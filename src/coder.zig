@@ -38,11 +38,11 @@
 //! takes `OptionsWithoutSniff`, whose `bom` has no `.sniff` and no default.
 
 const std = @import("std");
+
 const codec = @import("codec.zig");
 const codecs = @import("codecs.zig");
 
 pub const Encoding = codec.Encoding;
-
 /// Every encoding this version implements.
 pub const implemented = codecs.implemented;
 
@@ -117,8 +117,8 @@ pub const EncoderOptions = struct {
     mode: codec.EncoderMode = .html,
 };
 
-const encoding_count = @typeInfo(Encoding).@"enum".fields.len;
-const family_fields = @typeInfo(@TypeOf(codecs.families)).@"struct".fields;
+const encoding_count = @typeInfo(Encoding).@"enum".field_names.len;
+const family_names = @typeInfo(@TypeOf(codecs.families)).@"struct".field_names;
 
 /// The families with a `decl` ("Decoder" or "Encoder") for an encoding in
 /// `set`: their state, a fresh state for each encoding, and the dispatch.
@@ -131,14 +131,14 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
     while (it.next()) |e| {
         if (!e.isImplemented()) @compileError("encoding: " ++ e.name() ++ " is not implemented yet");
     }
-    var names: [family_fields.len][]const u8 = undefined;
-    var types: [family_fields.len]type = undefined;
-    var attrs: [family_fields.len]std.builtin.Type.UnionField.Attributes = undefined;
+    var names: [family_names.len][]const u8 = undefined;
+    var types: [family_names.len]type = undefined;
+    var attrs: [family_names.len]std.builtin.Type.Union.FieldAttributes = undefined;
     // The family's one encoding in the set, if it has just one.
-    var known: [family_fields.len]?Encoding = undefined;
+    var known: [family_names.len]?Encoding = undefined;
     var n: usize = 0;
-    for (family_fields) |f| {
-        const module = @field(codecs.families, f.name);
+    for (family_names) |name| {
+        const module = @field(codecs.families, name);
         var count: usize = 0;
         for (module.encodings) |e| {
             if (!set.contains(e)) continue;
@@ -148,7 +148,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
         }
         if (count == 0) continue;
         if (count > 1) known[n] = null;
-        names[n] = f.name;
+        names[n] = name;
         types[n] = @field(module, decl);
         attrs[n] = .{};
         n += 1;
@@ -167,7 +167,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
         };
 
         fn build(comptime e: Encoding) State {
-            const family = @tagName(codecs.family_of[@intFromEnum(e)].?);
+            const family = @tagName(codecs.family_of[@backingInt(e)].?);
             const T = @field(@field(codecs.families, family), decl);
             return if (single) T.init(e) else @unionInit(State, family, T.init(e));
         }
@@ -178,7 +178,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
         const fresh_states = blk: {
             var t: [encoding_count]State = undefined;
             var es = set.iterator();
-            while (es.next()) |e| t[@intFromEnum(e)] = build(e);
+            while (es.next()) |e| t[@backingInt(e)] = build(e);
             break :blk t;
         };
 
@@ -188,16 +188,16 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
             if (encoding_count > 64) @compileError("encoding: more than 64 encodings");
             var m: u64 = 0;
             var es = set.iterator();
-            while (es.next()) |e| m |= @as(u64, 1) << @intFromEnum(e);
+            while (es.next()) |e| m |= @as(u64, 1) << @backingInt(e);
             break :blk m;
         };
 
         /// A fresh state for `e`; panics if `e` is not in the set.
         pub inline fn fresh(e: Encoding) State {
-            const in_set = members >> @as(u6, @intCast(@intFromEnum(e))) & 1 != 0;
+            const in_set = members >> @as(u6, @intCast(@backingInt(e))) & 1 != 0;
             if (!in_set) @panic("encoding: not in this decoder's or encoder's set of encodings");
             if (comptime set.count() == 1) return comptime build(first);
-            return fresh_states[@intFromEnum(e)];
+            return fresh_states[@backingInt(e)];
         }
 
         pub inline fn decode(
@@ -210,7 +210,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
         ) codec.DecodeResult {
             if (single) return decodeIn(0, state, Unit, src, dst, last, mode);
             switch (state.*) {
-                inline else => |*s, tag| return decodeIn(@intFromEnum(tag), s, Unit, src, dst, last, mode),
+                inline else => |*s, tag| return decodeIn(@backingInt(tag), s, Unit, src, dst, last, mode),
             }
         }
 
@@ -250,7 +250,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
         ) codec.EncodeResult {
             if (single) return encodeIn(0, state, Unit, src, dst, last, mode);
             switch (state.*) {
-                inline else => |*s, tag| return encodeIn(@intFromEnum(tag), s, Unit, src, dst, last, mode),
+                inline else => |*s, tag| return encodeIn(@backingInt(tag), s, Unit, src, dst, last, mode),
             }
         }
 
@@ -545,7 +545,7 @@ pub fn Encoder(comptime set: Set) type {
                         .incomplete => if (!last) {
                             @memcpy(e.pending[0..n], buf[0..n]);
                             e.pending_len = @intCast(n);
-                            return codec.EncodeResult.init(.input_empty, src.len, 0);
+                            return Result.init(.input_empty, src.len, 0);
                         },
                         // The byte that broke the sequence is read again.
                         .invalid => |k| {
@@ -561,11 +561,11 @@ pub fn Encoder(comptime set: Set) type {
                         n = 2;
                         i = 1;
                     } else if (src.len == 0 and !last) {
-                        return codec.EncodeResult.init(.input_empty, 0, 0);
+                        return Result.init(.input_empty, 0, 0);
                     }
                 }
                 const r = F.encode(&e.state, Unit, buf[0..n], dst, false, e.mode);
-                if (r.status == .output_full) return codec.EncodeResult.init(.output_full, 0, r.written);
+                if (r.status == .output_full) return Result.init(.output_full, 0, r.written);
                 e.pending_len = 0;
                 o = r.written;
                 if (r.status == .unmappable) return .{
@@ -588,7 +588,7 @@ pub fn Encoder(comptime set: Set) type {
                 if (Unit == u8) @memcpy(e.pending[0..tail.len], tail) else e.pending16 = tail[0];
                 e.pending_len = @intCast(tail.len);
             }
-            return codec.EncodeResult.init(.input_empty, src.len, o + r.written);
+            return Result.init(.input_empty, src.len, o + r.written);
         }
     };
 }

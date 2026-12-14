@@ -6,11 +6,13 @@
 //! for the next call.
 
 const std = @import("std");
+
 const utf = @import("utf");
+
 const codec = @import("codec.zig");
-const Encoding = codec.Encoding;
 const DecodeResult = codec.DecodeResult;
 const EncodeResult = codec.EncodeResult;
+const Encoding = codec.Encoding;
 
 pub const encodings = [_]Encoding{.utf_8};
 
@@ -234,14 +236,14 @@ pub const Encoder = struct {
 const testing = std.testing;
 
 test "the standard's replacements" {
-    var d = Decoder.init(.utf_8);
+    var d: Decoder = .init(.utf_8);
     var out: [64]u8 = undefined;
     const r = d.decode(u8, "a\xF0\x90\x80b\xE0\x80c\xED\xA0\x80", &out, true, .replacement);
     try testing.expectEqualStrings("a\u{FFFD}b\u{FFFD}\u{FFFD}c\u{FFFD}\u{FFFD}\u{FFFD}", out[0..r.written]);
 }
 
 test "a character split across calls" {
-    var d = Decoder.init(.utf_8);
+    var d: Decoder = .init(.utf_8);
     var out: [8]u16 = undefined;
     try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 2, .written = 1 },

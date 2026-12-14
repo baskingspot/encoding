@@ -21,6 +21,7 @@
 
 const std = @import("std");
 const Io = std.Io;
+
 const index = @import("index.zig");
 const layouts = @import("layouts.zig");
 const sources = @import("sources.zig");
@@ -53,8 +54,7 @@ pub fn main(init: std.process.Init) !u8 {
     try outputs.append(gpa, .{ .path = "src/tables/single_byte.zig", .text = try singleByte(gpa, io) });
     try outputs.append(gpa, .{ .path = "src/tables/gb18030_ranges.zig", .text = try gb18030Ranges(gpa, io) });
     for (sources.multi_byte) |src| {
-        // ziglint-ignore: Z011 -- 0.16 has no Allocator.print
-        const path = try std.fmt.allocPrint(gpa, "src/tables/{s}.zig", .{src.name});
+        const path = try gpa.print("src/tables/{s}.zig", .{src.name});
         try outputs.append(gpa, .{ .path = path, .text = try multiByte(gpa, io, src, src.layout) });
     }
     var stale: usize = 0;
@@ -78,8 +78,7 @@ fn usage() u8 {
 }
 
 fn readVendor(gpa: std.mem.Allocator, io: Io, file: []const u8) ![]const u8 {
-    // ziglint-ignore: Z011 -- 0.16 has no Allocator.print
-    const path = try std.fmt.allocPrint(gpa, "vendor/{s}", .{file});
+    const path = try gpa.print("vendor/{s}", .{file});
     return Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(16 << 20)) catch |err| {
         std.debug.print("gen: read {s}: {t} (run from the repository root)\n", .{ path, err });
         return err;
@@ -88,8 +87,8 @@ fn readVendor(gpa: std.mem.Allocator, io: Io, file: []const u8) ![]const u8 {
 
 /// `source` formatted as `zig fmt` formats it.
 fn render(gpa: std.mem.Allocator, source: []const u8) ![]const u8 {
-    const z = try gpa.dupeZ(u8, source);
-    var tree = try std.zig.Ast.parse(gpa, z, .zig);
+    const z = try gpa.dupeSentinel(u8, source, 0);
+    var tree = try std.zig.Ast.parse(gpa, z, .{ .mode = .zig });
     if (tree.errors.len != 0) {
         std.debug.print("gen: generated code does not parse:\n{s}\n", .{source});
         return error.BadGeneratedCode;
@@ -248,7 +247,7 @@ const min_image_len = 8;
 /// The byte image of every array literal of integers in `source`, a
 /// generated table file: `[N]u16{ ... }` and the like.
 fn arrayImages(gpa: std.mem.Allocator, file: []const u8, source: []const u8, list: *std.ArrayList(Image)) !void {
-    const tree = try std.zig.Ast.parse(gpa, try gpa.dupeZ(u8, source), .zig);
+    const tree = try std.zig.Ast.parse(gpa, try gpa.dupeSentinel(u8, source, 0), .{ .mode = .zig });
     for (tree.rootDecls()) |decl| {
         const var_decl = tree.fullVarDecl(decl) orelse continue;
         const init_node = var_decl.ast.init_node.unwrap() orelse continue;
@@ -276,8 +275,7 @@ fn rodata(gpa: std.mem.Allocator, io: Io, paths: []const []const u8) !u8 {
     try arrayImages(gpa, "single_byte.zig", try singleByte(gpa, io), &images);
     try arrayImages(gpa, "gb18030_ranges.zig", try gb18030Ranges(gpa, io), &images);
     for (sources.multi_byte) |src| {
-        // ziglint-ignore: Z011 -- 0.16 has no Allocator.print
-        const file = try std.fmt.allocPrint(gpa, "{s}.zig", .{src.name});
+        const file = try gpa.print("{s}.zig", .{src.name});
         try arrayImages(gpa, file, try multiByte(gpa, io, src, src.layout), &images);
     }
     for (paths) |path| {

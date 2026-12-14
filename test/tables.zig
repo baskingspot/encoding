@@ -7,13 +7,13 @@
 //! and the codecs together against the vendored files.
 
 const std = @import("std");
-const encoding = @import("encoding");
-const Encoding = encoding.Encoding;
-const Decoder = encoding.Decoder;
-const Encoder = encoding.Encoder;
-
 const testing = std.testing;
 const gpa = testing.allocator;
+
+const encoding = @import("encoding");
+const Decoder = encoding.Decoder;
+const Encoder = encoding.Encoder;
+const Encoding = encoding.Encoding;
 
 fn readVendor(path: []const u8) ![]u8 {
     return std.Io.Dir.cwd().readFileAlloc(testing.io, path, gpa, .limited(16 << 20));
@@ -53,7 +53,7 @@ fn singleByteEncodings() ![]struct { Encoding, []u8 } {
             const name = if (std.mem.eql(u8, e.name, "ISO-8859-8-I")) "ISO-8859-8" else e.name;
             const lower = try std.ascii.allocLowerString(gpa, name);
             defer gpa.free(lower);
-            const path = try std.fmt.allocPrint(gpa, "vendor/whatwg-encoding/index-{s}.txt", .{lower});
+            const path = try gpa.print("vendor/whatwg-encoding/index-{s}.txt", .{lower});
             try list.append(gpa, .{ Encoding.forLabel(e.name).?, path });
         }
     }
@@ -80,7 +80,7 @@ fn allScalars() ![]u8 {
 
 fn appendNcr(list: *std.ArrayList(u8), cp: u21) !void {
     var buf: [16]u8 = undefined;
-    try list.appendSlice(gpa, try std.fmt.bufPrint(&buf, "&#{d};", .{cp}));
+    try list.appendSlice(gpa, try std.mem.print(&buf, "&#{d};", .{cp}));
 }
 
 /// Checks `enc` against `decode`, the code point of each byte (null for an
@@ -139,7 +139,7 @@ fn checkFull(
     defer gpa.free(bytes);
     const w = e.encodeFromUtf8(scalars, bytes, true);
     try testing.expectEqual(Encoder.Status.input_empty, w.status);
-    try testing.expect(std.mem.eql(u8, want.items, bytes[0..w.written]));
+    try testing.expectEqualStrings(want.items, bytes[0..w.written]);
 
     // And in fatal mode from UTF-16: each unmappable character in turn.
     const units = try std.unicode.utf8ToUtf16LeAlloc(gpa, scalars);
@@ -168,7 +168,7 @@ fn checkFull(
         if (cp >= 0xD800 and cp <= 0xDFFF) continue;
         if (encodeScalar(enc, cp)) |b| try mapped.append(gpa, b);
     }
-    try testing.expect(std.mem.eql(u8, mapped.items, got.items));
+    try testing.expectEqualStrings(mapped.items, got.items);
 }
 
 var current: [128]?u21 = undefined;

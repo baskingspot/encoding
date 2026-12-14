@@ -33,18 +33,18 @@
 //! of its languages cheaper, which decides short or ambiguous input.
 
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
 const print = std.debug.print;
-const native_endian = @import("builtin").cpu.arch.endian();
-const Encoding = @import("encoding.zig").Encoding;
+const testing = std.testing;
+
 const coder = @import("coder.zig");
 const classes = @import("detect/classes.zig");
 const Cjk = classes.Cjk;
+const default_tables = @import("detect/tables.zig");
+const Encoding = @import("encoding.zig").Encoding;
 
 /// The detector, with the models trained from gen/detect/sources.tsv.
 pub const Detector = DetectorWith(default_tables);
-const default_tables = @import("detect/tables.zig");
 
 /// A candidate encoding and how likely it is, from 0 to 1.
 pub const Guess = struct {
@@ -276,13 +276,13 @@ pub fn DetectorWith(comptime tables: type) type {
             while (k < units.len) : (k += 1) {
                 const u = units[k];
                 const c = classes.cjkClass(u, prev);
-                if (classes.free(@intFromEnum(prev), @intFromEnum(c))) {
+                if (classes.free(@backingInt(prev), @backingInt(c))) {
                     prev = c;
                     continue;
                 }
-                const pair = @as(usize, @intFromEnum(prev)) * Cjk.count + @intFromEnum(c);
-                cost += m.pairs[if (tables.unigram) @intFromEnum(c) else pair];
-                if (@intFromEnum(c) >= classes.ascii_classes) cost += charCost(m, u, c);
+                const pair = @as(usize, @backingInt(prev)) * Cjk.count + @backingInt(c);
+                cost += m.pairs[if (tables.unigram) @backingInt(c) else pair];
+                if (@backingInt(c) >= classes.ascii_classes) cost += charCost(m, u, c);
                 // A high surrogate stands for its pair.
                 if (u >= 0xD800 and u < 0xDC00) k += 1;
                 prev = c;
@@ -301,7 +301,7 @@ pub fn DetectorWith(comptime tables: type) type {
                 }
                 if (lo < m.chars.len and m.chars[lo] == u) return m.costs[lo];
             }
-            return m.uncovered[@intFromEnum(c)];
+            return m.uncovered[@backingInt(c)];
         }
 
         /// The most likely encoding.
@@ -443,7 +443,7 @@ pub fn DetectorWith(comptime tables: type) type {
         /// its group.
         const Hinted = struct {
             tags: [2]?[]const u8 = @splat(null),
-            groups: std.StaticBitSet(groups.len + tables.cjk.len) = .initEmpty(),
+            groups: std.bit_set.Static(groups.len + tables.cjk.len) = .empty,
 
             fn of(hints: Hints) Hinted {
                 var h: Hinted = .{};
@@ -567,11 +567,10 @@ fn nextNonAscii(s: []const u8, start: usize) usize {
     return i;
 }
 
-/// A bit for each lane of `v`, lane 0 the lowest, on either byte order: a
-/// vector of bools bitcasts with lane 0 the highest bit on big-endian.
+/// A bit for each lane of `v`, lane 0 the lowest, on either byte order: Zig
+/// 0.17 bitcasts lane 0 of a vector to bit 0.
 fn bitmask(v: anytype) @Int(.unsigned, @typeInfo(@TypeOf(v)).vector.len) {
-    const m: @Int(.unsigned, @typeInfo(@TypeOf(v)).vector.len) = @bitCast(v);
-    return if (native_endian == .big) @bitReverse(m) else m;
+    return @bitCast(v);
 }
 
 fn countNonAscii(units: []const u16) u64 {

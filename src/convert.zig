@@ -27,9 +27,10 @@
 //! the first error and where the error is in `src`.
 
 const std = @import("std");
-const codec = @import("codec.zig");
 
+const codec = @import("codec.zig");
 const Encoding = codec.Encoding;
+const coder = @import("coder.zig");
 
 /// What a whole-buffer decode wrote.
 pub fn Decoded(comptime Unit: type) type {
@@ -150,7 +151,6 @@ fn encode(
 }
 
 const testing = std.testing;
-const coder = @import("coder.zig");
 const Decoder = coder.DecoderFor(&coder.implemented);
 const Encoder = coder.EncoderFor(&coder.implemented);
 
