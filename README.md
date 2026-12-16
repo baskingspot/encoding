@@ -257,7 +257,7 @@ Half of each encoding's articles are guessed right, and stay right, from the fir
 
 ## Work on it
 
-`nix develop` provides the toolchain, and `just` lists the recipes. `just ci` runs what CI runs: the tests in Debug and ReleaseSafe and on big-endian s390x and aarch64 under qemu, the table checks against the standard's indexes, lint, a differential against encoding_rs, the web-platform-tests encoding tests, and a bounded fuzz run. `just fuzz` fuzzes longer.
+Direnv loads the dev shell, and `just` lists the recipes. `just ci` runs what CI runs: the tests in Debug and ReleaseSafe and on big-endian s390x and aarch64 under qemu, the table checks against the standard's indexes, lint, a differential against encoding_rs, the web-platform-tests encoding tests, and a bounded fuzz run. `just fuzz` fuzzes longer.
 
 `just bench-compare` benchmarks against encoding_rs, ICU, glibc iconv, GNU libiconv, and Go's x/text; [`bench/README.md`](bench/README.md) describes the arms, the corpus, and the method. `just detect-score` scores the detector against chardetng and uchardet; [`test/detect/README.md`](test/detect/README.md) describes its corpus and trainer. Third-party material and its licenses are in [`THIRD_PARTY.md`](THIRD_PARTY.md), and changes in [`CHANGELOG.md`](CHANGELOG.md).
 
