@@ -561,11 +561,11 @@ pub fn Encoder(comptime set: Set) type {
                         n = 2;
                         i = 1;
                     } else if (src.len == 0 and !last) {
-                        return Result.init(.input_empty, 0, 0);
+                        return .init(.input_empty, 0, 0);
                     }
                 }
                 const r = F.encode(&e.state, Unit, buf[0..n], dst, false, e.mode);
-                if (r.status == .output_full) return Result.init(.output_full, 0, r.written);
+                if (r.status == .output_full) return .init(.output_full, 0, r.written);
                 e.pending_len = 0;
                 o = r.written;
                 if (r.status == .unmappable) return .{
@@ -588,7 +588,7 @@ pub fn Encoder(comptime set: Set) type {
                 if (Unit == u8) @memcpy(e.pending[0..tail.len], tail) else e.pending16 = tail[0];
                 e.pending_len = @intCast(tail.len);
             }
-            return Result.init(.input_empty, src.len, o + r.written);
+            return .init(.input_empty, src.len, o + r.written);
         }
     };
 }

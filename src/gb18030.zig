@@ -344,7 +344,7 @@ pub const Encoder = struct {
                     o += n;
                     continue;
                 }
-                if (o == dst.len) return EncodeResult.init(.output_full, i, o);
+                if (o == dst.len) return .init(.output_full, i, o);
                 dst[o] = @intCast(c);
                 i += 1;
                 o += 1;
@@ -355,7 +355,7 @@ pub const Encoder = struct {
             // standard's earlier steps applies to one, except GBK's U+20AC.
             if (!(e.gbk and s.cp == 0x20AC)) {
                 if (index.encode(@intCast(s.cp))) |pointer| {
-                    if (dst.len - o < 2) return EncodeResult.init(.output_full, i, o);
+                    if (dst.len - o < 2) return .init(.output_full, i, o);
                     dst[o..][0..2].* = twoBytes(pointer);
                     i += s.len;
                     o += 2;
@@ -367,7 +367,7 @@ pub const Encoder = struct {
             i = at.i;
             o = at.o;
         }
-        return EncodeResult.init(.input_empty, i, o);
+        return .init(.input_empty, i, o);
     }
 
     const Pos = struct { i: usize, o: usize };
@@ -388,7 +388,7 @@ pub const Encoder = struct {
         const o = at.o;
         const cp: u21 = @intCast(s.cp);
         if (e.lookup(cp)) |out| {
-            if (dst.len - o < out.len) return EncodeResult.init(.output_full, i, o);
+            if (dst.len - o < out.len) return .init(.output_full, i, o);
             @memcpy(dst[o..][0..out.len], out.b[0..out.len]);
             at.o += out.len;
         } else {
@@ -489,7 +489,7 @@ test "decoder: a sequence held across calls" {
     const r = d.decode(u8, " ", &out, true, .replacement);
     try testing.expectEqualStrings("\u{FFFD}0\u{FFFD} ", out[0..r.written]);
     // In fatal mode the error is in the held bytes, before this call's.
-    d = Decoder.init(.gb18030);
+    d = .init(.gb18030);
     _ = d.decode(u8, "\x81\x30\x81", &out, false, .fatal);
     try testing.expectEqual(
         DecodeResult{ .status = .malformed, .read = 0, .written = 0 },

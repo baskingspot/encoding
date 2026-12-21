@@ -193,7 +193,7 @@ pub const Encoder = struct {
         _ = mode;
         if (Unit == u8) {
             const r = decodeBody(u8, src, dst, true, .replacement);
-            return EncodeResult.init(
+            return .init(
                 if (r.status == .output_full) .output_full else .input_empty,
                 r.read,
                 r.written,
@@ -221,7 +221,7 @@ pub const Encoder = struct {
             o += codec.tryPut(u8, dst, o, s.cp) orelse return EncodeResult.init(.output_full, i, o);
             i += s.len;
         }
-        return EncodeResult.init(.input_empty, i, o);
+        return .init(.input_empty, i, o);
     }
 
     pub fn maxLen(e: *const Encoder, comptime Unit: type, n: usize, mode: codec.EncoderMode) ?usize {

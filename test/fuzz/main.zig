@@ -357,7 +357,7 @@ fn supervise(opts_in: Options) !u8 {
         .data16 = undefined,
     };
     const corpus = try loadCorpus();
-    const cwd = std.Io.Dir.cwd();
+    const cwd: std.Io.Dir = .cwd();
     try cwd.createDirPath(io, opts.out);
     const log_path = try gpa.printSentinel("{s}/child.log", .{opts.out}, 0);
     const start = nowMs();
@@ -387,7 +387,7 @@ fn supervise(opts_in: Options) !u8 {
 fn record(opts: Options, shared: *Shared, status: Status, log_path: [:0]const u8) !void {
     const target: Target = @fromBackingInt(@intCast(shared.target));
     const enc: Encoding = @fromBackingInt(@intCast(shared.encoding));
-    const cwd = std.Io.Dir.cwd();
+    const cwd: std.Io.Dir = .cwd();
     const dir = try gpa.print("{s}/findings", .{opts.out});
     try cwd.createDirPath(io, dir);
     const base = try gpa.print("{s}/{t}-{s}-{d}", .{ dir, target, enc.name(), shared.done });
@@ -452,7 +452,7 @@ fn repro(args: []const [:0]const u8) !u8 {
     if (args.len < 3) return fail();
     const target = std.meta.stringToEnum(Target, args[0]) orelse return fail();
     const enc = Encoding.forLabel(args[1]) orelse return fail();
-    const cwd = std.Io.Dir.cwd();
+    const cwd: std.Io.Dir = .cwd();
     var prng: std.Random.DefaultPrng = .init(1);
     switch (target) {
         .decode => {

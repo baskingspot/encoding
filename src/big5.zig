@@ -238,7 +238,7 @@ pub const Encoder = struct {
                     o += n;
                     continue;
                 }
-                if (o == dst.len) return EncodeResult.init(.output_full, i, o);
+                if (o == dst.len) return .init(.output_full, i, o);
                 dst[o] = @intCast(c);
                 i += 1;
                 o += 1;
@@ -247,7 +247,7 @@ pub const Encoder = struct {
             const s = codec.read(Unit, src, i, 3);
             const cp: u21 = @intCast(s.cp);
             if (index.encode(cp)) |pointer| {
-                if (dst.len - o < 2) return EncodeResult.init(.output_full, i, o);
+                if (dst.len - o < 2) return .init(.output_full, i, o);
                 const trail: u8 = @intCast(pointer % 157);
                 const offset: u8 = if (trail < 0x3F) 0x40 else 0x62;
                 dst[o..][0..2].* = .{ @intCast(pointer / 157 + 0x81), trail + offset };
@@ -264,7 +264,7 @@ pub const Encoder = struct {
             o += putNcr(dst, o, cp) orelse return EncodeResult.init(.output_full, i, o);
             i += s.len;
         }
-        return EncodeResult.init(.input_empty, i, o);
+        return .init(.input_empty, i, o);
     }
 
     pub fn maxLen(e: *const Encoder, comptime Unit: type, n: usize, mode: codec.EncoderMode) ?usize {

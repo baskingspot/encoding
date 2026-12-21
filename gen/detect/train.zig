@@ -786,7 +786,7 @@ fn generate(gpa: std.mem.Allocator, o: Options) ![]const u8 {
 /// `source` formatted as `zig fmt` formats it.
 fn render(gpa: std.mem.Allocator, source: []const u8) ![]const u8 {
     const z = try gpa.dupeSentinel(u8, source, 0);
-    var tree = try std.zig.Ast.parse(gpa, z, .{ .mode = .zig });
+    var tree: std.zig.Ast = try .parse(gpa, z, .{ .mode = .zig });
     if (tree.errors.len != 0) {
         std.debug.print("detect-train: generated code does not parse:\n{s}\n", .{source});
         return error.BadGeneratedCode;

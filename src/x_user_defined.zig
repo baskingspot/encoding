@@ -187,7 +187,7 @@ pub const Encoder = struct {
             // One character: the one a block stopped at, or one of the
             // last, fewer than a block or than the room left.
             if (c < 0x80) {
-                if (o == dst.len) return EncodeResult.init(.output_full, i, o);
+                if (o == dst.len) return .init(.output_full, i, o);
                 dst[o] = @intCast(c);
                 i += 1;
                 o += 1;
@@ -199,7 +199,7 @@ pub const Encoder = struct {
             if (Unit == u8 and c == 0xEF and src.len - i >= 3 and
                 src[i + 1] & 0xFE == 0x9E and src[i + 2] & 0xC0 == 0x80)
             {
-                if (o == dst.len) return EncodeResult.init(.output_full, i, o);
+                if (o == dst.len) return .init(.output_full, i, o);
                 dst[o] = 0x80 | (src[i + 1] & 1) << 6 | (src[i + 2] & 0x3F);
                 i += 3;
                 o += 1;
@@ -207,7 +207,7 @@ pub const Encoder = struct {
             }
             const s = codec.read(Unit, src, i, 3);
             if (s.cp >= 0xF780 and s.cp <= 0xF7FF) {
-                if (o == dst.len) return EncodeResult.init(.output_full, i, o);
+                if (o == dst.len) return .init(.output_full, i, o);
                 dst[o] = @truncate(s.cp);
                 o += 1;
             } else {
@@ -222,7 +222,7 @@ pub const Encoder = struct {
             }
             i += s.len;
         }
-        return EncodeResult.init(.input_empty, i, o);
+        return .init(.input_empty, i, o);
     }
 
     pub fn maxLen(e: *const Encoder, comptime Unit: type, n: usize, mode: codec.EncoderMode) ?usize {

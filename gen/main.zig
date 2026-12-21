@@ -88,7 +88,7 @@ fn readVendor(gpa: std.mem.Allocator, io: Io, file: []const u8) ![]const u8 {
 /// `source` formatted as `zig fmt` formats it.
 fn render(gpa: std.mem.Allocator, source: []const u8) ![]const u8 {
     const z = try gpa.dupeSentinel(u8, source, 0);
-    var tree = try std.zig.Ast.parse(gpa, z, .{ .mode = .zig });
+    var tree: std.zig.Ast = try .parse(gpa, z, .{ .mode = .zig });
     if (tree.errors.len != 0) {
         std.debug.print("gen: generated code does not parse:\n{s}\n", .{source});
         return error.BadGeneratedCode;
@@ -247,7 +247,7 @@ const min_image_len = 8;
 /// The byte image of every array literal of integers in `source`, a
 /// generated table file: `[N]u16{ ... }` and the like.
 fn arrayImages(gpa: std.mem.Allocator, file: []const u8, source: []const u8, list: *std.ArrayList(Image)) !void {
-    const tree = try std.zig.Ast.parse(gpa, try gpa.dupeSentinel(u8, source, 0), .{ .mode = .zig });
+    const tree: std.zig.Ast = try .parse(gpa, try gpa.dupeSentinel(u8, source, 0), .{ .mode = .zig });
     for (tree.rootDecls()) |decl| {
         const var_decl = tree.fullVarDecl(decl) orelse continue;
         const init_node = var_decl.ast.init_node.unwrap() orelse continue;

@@ -659,13 +659,13 @@ pub const Encoder = struct {
                 const cp: u21 = @intCast(s.cp);
                 if (e.state != .jis0208 and (cp == 0x0E or cp == 0x0F or cp == 0x1B)) break 0xFFFD;
                 if (e.state == .ascii and cp < 0x80) {
-                    if (o == dst.len) return EncodeResult.init(.output_full, i, o);
+                    if (o == dst.len) return .init(.output_full, i, o);
                     dst[o] = @intCast(cp);
                     o += 1;
                     break 0;
                 }
                 if (e.state == .roman and ((cp < 0x80 and cp != 0x5C and cp != 0x7E) or cp == 0xA5 or cp == 0x203E)) {
-                    if (o == dst.len) return EncodeResult.init(.output_full, i, o);
+                    if (o == dst.len) return .init(.output_full, i, o);
                     dst[o] = switch (cp) {
                         0xA5 => 0x5C,
                         0x203E => 0x7E,
@@ -685,7 +685,7 @@ pub const Encoder = struct {
                     if (c >= 0xFF61 and c <= 0xFF9F) c = @intCast(katakana.decode(c - 0xFF61));
                     if (jis0208.encode(c)) |p| {
                         if (e.state == .jis0208) {
-                            if (dst.len - o < 2) return EncodeResult.init(.output_full, i, o);
+                            if (dst.len - o < 2) return .init(.output_full, i, o);
                             dst[o] = @intCast(p / 94 + 0x21);
                             dst[o + 1] = @intCast(p % 94 + 0x21);
                             o += 2;
@@ -697,7 +697,7 @@ pub const Encoder = struct {
                         next = .ascii;
                     }
                 }
-                if (dst.len - o < 3) return EncodeResult.init(.output_full, i, o);
+                if (dst.len - o < 3) return .init(.output_full, i, o);
                 dst[o..][0..3].* = switch (next) {
                     .ascii => "\x1B(B".*,
                     .roman => "\x1B(J".*,
@@ -719,12 +719,12 @@ pub const Encoder = struct {
             i += s.len;
         }
         if (last and e.state != .ascii) {
-            if (dst.len - o < 3) return EncodeResult.init(.output_full, i, o);
+            if (dst.len - o < 3) return .init(.output_full, i, o);
             dst[o..][0..3].* = "\x1B(B".*;
             o += 3;
             e.state = .ascii;
         }
-        return EncodeResult.init(.input_empty, i, o);
+        return .init(.input_empty, i, o);
     }
 };
 
@@ -774,12 +774,12 @@ fn encodeTwoByte(
             o += bytes.len;
             i += s.len;
         }
-        if (i == src.len) return EncodeResult.init(.input_empty, i, o);
+        if (i == src.len) return .init(.input_empty, i, o);
         // Then one character with room checks, or an error.
         const s = codec.read(Unit, src, i, 3);
         const bytes = map(@intCast(s.cp));
         if (bytes.len != 0) {
-            if (dst.len - o < bytes.len) return EncodeResult.init(.output_full, i, o);
+            if (dst.len - o < bytes.len) return .init(.output_full, i, o);
             dst[o] = bytes.b[0];
             if (bytes.len == 2) dst[o + 1] = bytes.b[1];
             o += bytes.len;
@@ -899,7 +899,7 @@ test "EUC-JP decoder: half-width katakana, jis0212, and errors" {
         d.decode(u8, "\x8F\xA2 ", &out, false, .fatal),
     );
     // Held across calls: 0x8F, then A2, then AF.
-    d = Decoder.init(.euc_jp);
+    d = .init(.euc_jp);
     try testing.expectEqual(
         DecodeResult{ .status = .input_empty, .read = 1, .written = 0 },
         d.decode(u8, "\x8F", &out, false, .fatal),
@@ -960,7 +960,7 @@ test "ISO-2022-JP decoder: an escape's leading byte from an earlier call is repl
     );
     try testing.expectEqualStrings("$x", out[0..2]);
     // In one call the leading byte is unread instead.
-    d = Decoder.init(.iso_2022_jp);
+    d = .init(.iso_2022_jp);
     try testing.expectEqual(
         DecodeResult{ .status = .malformed, .read = 1, .written = 0 },
         d.decode(u8, "\x1B$x", &out, true, .fatal),
@@ -1008,7 +1008,7 @@ test "ISO-2022-JP encoder: escapes, katakana, and errors" {
         e.encode(u8, "\x1B", &out, true, .fatal),
     );
     // The closing escape when only it does not fit.
-    e = Encoder.init(.iso_2022_jp);
+    e = .init(.iso_2022_jp);
     try testing.expectEqual(
         EncodeResult.init(.output_full, 3, 5),
         e.encode(u8, "\u{4E9C}", out[0..6], true, .html),
