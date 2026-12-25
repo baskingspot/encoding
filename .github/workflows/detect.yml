@@ -1,13 +1,10 @@
 name: detect
 
 # `just detect-check`: the committed detection tables are what the trainer
-# writes from the pinned Wikipedia corpus. It fetches about 3,400 articles,
-# so it runs weekly, by hand, and when detection's code or corpus changes,
-# not on every push. The detector's tests run in ci.
+# writes from the corpus in vendor/wikipedia/. It runs when detection's code
+# or corpus changes, and by hand. The detector's tests run in ci.
 
 on:
-  schedule:
-    - cron: "17 6 * * 1"
   workflow_dispatch:
   push:
     branches: [main]
@@ -16,6 +13,7 @@ on:
       - "src/detect/**"
       - "gen/detect/**"
       - "test/detect/**"
+      - "vendor/wikipedia/**"
       - ".github/workflows/detect.yml"
   pull_request:
     paths:
@@ -23,6 +21,7 @@ on:
       - "src/detect/**"
       - "gen/detect/**"
       - "test/detect/**"
+      - "vendor/wikipedia/**"
       - ".github/workflows/detect.yml"
 
 permissions: {}

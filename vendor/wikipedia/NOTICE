@@ -1,0 +1,12 @@
+wiki.tar.xz holds the wikitext of 3,360 Wikipedia articles, unmodified,
+each at the fixed revision gen/detect/sources.tsv lists.
+
+Authors: the contributors to each article. The file wiki/LANG/REV.wiki is
+https://WIKI.wikipedia.org/w/index.php?oldid=REV, where WIKI is the second
+column of LANG's line in gen/detect/sources.tsv, and that page's history
+names its authors.
+
+License: Creative Commons Attribution-ShareAlike 4.0 International,
+https://creativecommons.org/licenses/by-sa/4.0/ (LICENSE). It covers this
+archive only, not the rest of the repository. The articles come as they
+are, without warranties.

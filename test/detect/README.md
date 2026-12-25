@@ -9,10 +9,11 @@ against chardetng and uchardet.
 of 56 languages (Chinese counted twice, as simplified and traditional
 script). `just detect-select` picked them once, at random among articles
 of 6000 bytes or more; it is random by design and its output is what is
-committed. `just detect-corpus` fetches the revisions into
-`zig-out/detect/wiki/`, checks them against `gen/detect/SHA256SUMS`, and
-runs `detect-corpus build` (`rs/src/bin/detect-corpus.rs`), which is
-deterministic:
+committed. Wikipedia deletes revisions, so `vendor/wikipedia/` holds a
+copy of all of them; `just detect-fetch` fetches what it lacks after a
+change to `sources.tsv` and packs it again. `just detect-corpus` unpacks
+it into `zig-out/detect/wiki/` and runs `detect-corpus build`
+(`rs/src/bin/detect-corpus.rs`), which is deterministic:
 
 - The wikitext is reduced to prose, the same reduction `bench/corpus`
   uses.

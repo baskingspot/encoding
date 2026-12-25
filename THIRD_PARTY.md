@@ -45,6 +45,23 @@ Inc.
 
 `SHA256SUMS`: `967904da878a0d156346e8adc335e5217ab7faaf1920f568b63f05022595a16b`
 
+## vendor/wikipedia
+
+The wikitext of 3,360 Wikipedia articles in 56 languages, each at the
+revision `gen/detect/sources.tsv` lists, fetched 2026-12-25 and packed in
+`wiki.tar.xz`. `just detect-gen` trains the charset detector on two thirds
+of them, and `just detect-score` tests it on the rest. The detector's
+models, `src/detect/tables.zig`, are statistics `gen/detect/train.zig`
+computes from that text: costs of character classes, class pairs, and the
+most frequent CJK characters. They contain no text from it.
+
+License: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+`vendor/wikipedia/LICENSE`, by the articles' contributors.
+`vendor/wikipedia/NOTICE` says how to find each article and its authors.
+Neither the Zig package nor the source archives GitHub makes include it.
+
+`SHA256SUMS`: `b15621d84384a4d4a10c15b88a41d9a5391112a7515caf9d4ade0e7173841433`
+
 ## Not included, fetched by the developer tools
 
 - `just bench-corpus` fetches one Wikipedia article per language at a
@@ -53,14 +70,6 @@ Inc.
   articles' contributors, and generates the benchmark inputs from them into
   the gitignored `bench/corpus-gen/`. `bench/corpus/SHA256SUMS` pins the
   fetched and generated files.
-- `just detect-corpus` fetches 3,360 Wikipedia articles at fixed revisions
-  (`gen/detect/sources.tsv`), under
-  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) by the
-  articles' contributors, into the gitignored `zig-out/detect/`;
-  `gen/detect/SHA256SUMS` pins them. The detector's models,
-  `src/detect/tables.zig`, are statistics `gen/detect/train.zig` computes
-  from that text: costs of character classes, class pairs, and the most
-  frequent CJK characters. They contain no text from it.
 - The test and benchmark programs depend on encoding_rs, chardetng,
   unicode-normalization, and serde_json (each MIT or Apache-2.0) through
   Cargo, on golang.org/x/text (BSD 3-Clause) through Go modules, and on

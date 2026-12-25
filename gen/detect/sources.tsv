@@ -2,7 +2,7 @@
 # revisions, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
 # by their contributors. `just detect-select` picked them once (60 random
 # articles of at least 6000 bytes per language, on 2026-11-02);
-# `just detect-corpus` fetches them and gen/detect/SHA256SUMS pins them.
+# vendor/wikipedia/ holds them, and `just detect-fetch` packs it.
 # Wikipedia deletes pages: zh-hans 94730349, a test article, replaced
 # 94797725 on 2026-12-25.
 #lang	wiki	group	revids

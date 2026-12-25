@@ -146,8 +146,9 @@ so that a bs bug cannot hide one of ours.
   on our reading of the standard, which the reference codecs share.
 - **Detection** is scored against chardetng and uchardet on held-out
   Wikipedia prose in each encoding, by accuracy and by bytes needed
-  (`just detect-score`). `just detect-check` needs the network, so
-  `.github/workflows/detect.yml` runs it instead of `just ci`.
+  (`just detect-score`). `.github/workflows/detect.yml` runs `just
+  detect-check` when detection changes. The corpus is ours, in
+  `vendor/wikipedia/`, because Wikipedia deletes revisions.
 
 ## Benchmarks
 
@@ -300,9 +301,6 @@ Measured, and easy to undo by accident:
 - **Detection against chardetng**: behind on short windows-1252 and Central
   European text, ISO-8859-4 at 16 bytes, and ISO-8859-7 against
   windows-1253. `guess` takes most of a short call.
-- **Detection's corpus** lives on Wikipedia, which deletes revisions, and
-  each deletion breaks `just detect-check`. Whether to keep a copy of our own
-  is with the owner.
 - **README's speeds** against ICU, iconv, and Go, and for x86-64-v3 and
   baseline builds, are from before the Zig 0.17 port (readme-numbers-20261103.md,
   utf-repin-20261104.md). Those against encoding_rs are current

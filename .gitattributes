@@ -1,0 +1,2 @@
+# Left out of the source archives that package users download.
+/vendor/wikipedia export-ignore

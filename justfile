@@ -46,6 +46,7 @@ check:
     cd vendor/whatwg-encoding && sha256sum --quiet --check SHA256SUMS
     cd vendor/wpt && sha256sum --quiet --check SHA256SUMS
     cd vendor/unicode && sha256sum --quiet --check SHA256SUMS
+    cd vendor/wikipedia && sha256sum --quiet --check SHA256SUMS
 
 [doc("Write the tables under src/tables/ from vendor/ (gen/sources.zig lists them)")]
 [group("test")]
@@ -320,7 +321,7 @@ detect_api := "w/api.php?action=query&format=json&formatversion=2"
 detect-build:
     cargo build --quiet --release --locked --manifest-path test/detect/rs/Cargo.toml --target-dir zig-out/detect/target
 
-[doc("Pick detection's corpus anew into gen/detect/sources.tsv: 60 random articles of 6000 bytes or more per language, Chinese split by script. Random by design; its output is what is pinned")]
+[doc("Pick detection's corpus anew into gen/detect/sources.tsv: 60 random articles of 6000 bytes or more per language, Chinese split by script. Random by design; its output is what is pinned. Then run `just detect-fetch`")]
 [group("detect")]
 detect-select: detect-build
     #!/usr/bin/env bash
@@ -360,17 +361,26 @@ detect-select: detect-build
     done
     cp "$tmp/sources.tsv" gen/detect/sources.tsv
 
-[doc("Fetch detection's corpus (gen/detect/sources.tsv) into zig-out/detect/wiki/, check it against gen/detect/SHA256SUMS, and write the training text and the test samples")]
+[doc("Unpack detection's corpus, vendor/wikipedia/, into zig-out/detect/wiki/ and write the training text and the test samples")]
 [group("detect")]
 detect-corpus: detect-build
+    cd vendor/wikipedia && sha256sum --quiet --check SHA256SUMS
+    mkdir -p zig-out/detect
+    tar -xJf vendor/wikipedia/wiki.tar.xz -C zig-out/detect
+    zig-out/detect/target/release/detect-corpus build
+
+[doc("After `just detect-select` or an edit of gen/detect/sources.tsv: fetch the articles vendor/wikipedia/ lacks from Wikipedia and pack it again")]
+[group("detect")]
+detect-fetch: detect-build
     #!/usr/bin/env bash
     set -euo pipefail
     bin=zig-out/detect/target/release/detect-corpus
+    mkdir -p zig-out/detect/fetch
+    tar -xJf vendor/wikipedia/wiki.tar.xz -C zig-out/detect
     grep -v '^#' gen/detect/sources.tsv | while IFS=$'\t' read -r lang wiki _ revs; do
         dir=zig-out/detect/wiki/$lang
         missing=$(tr , '\n' <<< "$revs" | while read -r r; do [ -f "$dir/$r.wiki" ] || echo "$r"; done)
         [ -z "$missing" ] && continue
-        mkdir -p zig-out/detect/fetch
         echo "$missing" | split -l 50 - "zig-out/detect/fetch/$lang."
         for b in zig-out/detect/fetch/"$lang".??; do
             # The API can answer 200 without some revisions' content, so
@@ -388,13 +398,14 @@ detect-corpus: detect-build
             rm "$b" "$b.json"
         done
     done
-    (cd zig-out/detect && sha256sum --quiet --strict --check ../../gen/detect/SHA256SUMS)
-    "$bin" build
-
-[doc("Rewrite gen/detect/SHA256SUMS from zig-out/detect/wiki/, after a deliberate change to the corpus")]
-[group("detect")]
-detect-corpus-sums:
-    cd zig-out/detect && grep -v '^#' ../../gen/detect/sources.tsv | while IFS=$'\t' read -r lang _ _ revs; do tr , '\n' <<< "$revs" | sed "s|^|wiki/$lang/|; s|$|.wiki|"; done | xargs sha256sum > ../../gen/detect/SHA256SUMS
+    # The same articles pack to the same bytes.
+    grep -v '^#' gen/detect/sources.tsv | while IFS=$'\t' read -r lang _ _ revs; do
+        tr , '\n' <<< "$revs" | sed "s|.*|wiki/$lang/&.wiki|"
+    done | LC_ALL=C sort > zig-out/detect/files
+    tar -C zig-out/detect --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=644 \
+        -cf - -T zig-out/detect/files | xz -9e -T1 > zig-out/detect/wiki.tar.xz
+    mv zig-out/detect/wiki.tar.xz vendor/wikipedia/
+    cd vendor/wikipedia && sha256sum LICENSE NOTICE wiki.tar.xz > SHA256SUMS
 
 [doc("Write src/detect/tables.zig, detection's models, from the corpus's training text (gen/detect/train.zig)")]
 [group("detect")]
@@ -402,7 +413,7 @@ detect-gen: detect-corpus
     bs build detect-train
     zig-out/bin/detect-train write
 
-[doc("The committed src/detect/tables.zig is what `just detect-gen` writes from the pinned corpus, which this fetches from Wikipedia on first run")]
+[doc("The committed src/detect/tables.zig is what `just detect-gen` writes from the corpus")]
 [group("detect")]
 detect-check: detect-corpus
     bs build detect-train
