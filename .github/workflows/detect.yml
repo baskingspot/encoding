@@ -3,7 +3,7 @@ name: detect
 # `just detect-check`: the committed detection tables are what the trainer
 # writes from the pinned Wikipedia corpus. It fetches about 3,400 articles,
 # so it runs weekly, by hand, and when detection's code or corpus changes,
-# not on every push. The unit tests and the fuzz target run in ci.
+# not on every push. The detector's tests run in ci.
 
 on:
   schedule:

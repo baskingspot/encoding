@@ -29,7 +29,7 @@ pub fn free(prev: u8, cur: u8) bool {
 }
 
 /// The classes of the characters a Chinese, Japanese, or Korean model
-/// scores, after the two ASCII ones.
+/// scores, after the three ASCII ones.
 pub const Cjk = enum(u8) {
     space = space,
     letter = letter,
@@ -61,9 +61,10 @@ pub const Cjk = enum(u8) {
 };
 
 /// The class of a character a decoder wrote, by UTF-16 code unit, after
-/// one of class `prev`; a high surrogate stands for its supplementary
-/// character, which is always Han (CJK extension B and on) in the encodings
-/// detection scores.
+/// one of class `prev`. A high surrogate stands for its supplementary
+/// character and counts as Han, CJK extension B and on, which is what Big5
+/// writes; GBK's four-byte sequences can write any other, such as an emoji,
+/// and those count as Han too.
 pub fn cjkClass(u: u16, prev: Cjk) Cjk {
     if (u < 0x80) return @fromBackingInt(@intCast(asciiClass(@intCast(u), @backingInt(prev))));
     return switch (u) {

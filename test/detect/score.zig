@@ -11,11 +11,8 @@
 //!                                        accuracy and bytes needed per
 //!                                        encoding and size, for each arm's
 //!                                        guesses, as Markdown
-//!     detect-score tables NAME        the bytes of the model's tables
-//!     detect-score explain ENCODING TEXT
-//!                                        debugging: TEXT encoded in
-//!                                        ENCODING, the guesses, and each
-//!                                        candidate's cost before languages
+//!     detect-score tables NAME           the bytes of the model's tables,
+//!                                        printed under NAME
 //!
 //! A guess is right when it decodes the sample's bytes to the same text as
 //! the sample's own encoding (windows-1250 and ISO-8859-2 both decode most
@@ -83,28 +80,6 @@ pub fn main(init: std.process.Init) !u8 {
     const gpa = init.arena.allocator();
     const args = try init.minimal.args.toSlice(gpa);
     if (args.len < 3) return usage();
-    if (std.mem.eql(u8, args[1], "explain") and args.len == 4) {
-        // Debugging: TEXT encoded in ENCODING, and what each candidate
-        // made of it.
-        const e = Encoding.forLabel(args[2]) orelse return usage();
-        var enc: encoding.Encoder = .init(e, .{});
-        const bytes = try gpa.alloc(u8, enc.maxLenFromUtf8(args[3].len).?);
-        const r = enc.encodeFromUtf8(args[3], bytes, true);
-        var d: Detector = .init();
-        d.feed(bytes[0..r.written]);
-        var out: [8]encoding.detect.Guess = undefined;
-        for (d.guesses(.{}, &out)) |g| std.debug.print("{s} {d:.3}  ", .{ g.encoding.name(), g.confidence });
-        std.debug.print("\n", .{});
-        const t = Detector.model;
-        inline for (t.single_byte, 0..) |sbe, c| {
-            const g = t.groups[sbe.group];
-            std.debug.print("  {s} {s} pairs {d:.1}\n", .{ sbe.name, g.name, @as(f64, @floatFromInt(d.costs[c])) / 4 });
-        }
-        for (d.costs[t.single_byte.len..], 0..) |c, j| {
-            std.debug.print("  cjk{d} {d:.1} alive {}\n", .{ j, @as(f64, @floatFromInt(c)) / 4, d.alive[2 + j] });
-        }
-        return 0;
-    }
     if (std.mem.eql(u8, args[1], "tables")) {
         // The bytes of model data the detector carries, by part.
         const t = Detector.model;
@@ -190,7 +165,10 @@ pub fn main(init: std.process.Init) !u8 {
 }
 
 fn usage() u8 {
-    std.debug.print("usage: detect-score guess SAMPLES | bench SAMPLES | report SAMPLES NAME=GUESSES...\n", .{});
+    std.debug.print(
+        "usage: detect-score guess SAMPLES | bench SAMPLES | report SAMPLES NAME=GUESSES... | tables NAME\n",
+        .{},
+    );
     return 2;
 }
 

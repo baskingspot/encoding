@@ -13,7 +13,7 @@
 //! weighted alike.
 //!
 //! A single-byte group's model is a Markov chain over character classes:
-//! the two ASCII classes, one class for each letter or symbol that is
+//! the three ASCII classes, one class for each letter or symbol that is
 //! common in the group's languages (upper and lower case together), and one
 //! each for the group's rare letters, its rare symbols, and bytes an
 //! encoding leaves unmapped. Its table holds the cost, in quarter bits, of
@@ -84,10 +84,8 @@ const variants = [_]struct { name: []const u8, options: Options }{
     .{ .name = "pairs", .options = .{ .model = .pairs } },
     .{ .name = "unigram", .options = .{ .model = .unigram } },
     .{ .name = "max", .options = .{ .model = .pairs, .merge = .max } },
-    .{ .name = "hybrid-max", .options = .{ .merge = .max } },
     .{ .name = "joint", .options = .{ .conditional = false } },
     .{ .name = "split-latin", .options = .{ .split = &latin } },
-    .{ .name = "split-all", .options = .{ .split = &(latin ++ .{ "cyrillic", "hebrew", "arabic" }) } },
     .{ .name = "k256", .options = .{ .top_k = 256 } },
     .{ .name = "k1024", .options = .{ .top_k = 1024 } },
     .{ .name = "k2048", .options = .{ .top_k = 2048 } },
