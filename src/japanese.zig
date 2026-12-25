@@ -112,15 +112,17 @@ inline fn eucStep(s: []const u8) Step {
 }
 
 /// Shift_JIS's common case for the fast path: the code point of a lead
-/// byte `b` (from 0x81) and a trail byte `t` in index jis0208, or 0 for
-/// anything else, which `sjisStep` decodes. (A plain integer: an optional
+/// byte `b` (from 0x80) and a trail byte `t` in index jis0208, or 0 for
+/// anything else, which `sjisStep` decodes. Only half-width katakana need a
+/// check of `b`: 0x80 and the bytes from 0xFD give pointers past the index,
+/// and the private use leads give empty ones. (A plain integer: an optional
 /// here costs the loop a trip through memory.)
 inline fn sjisPair(b: u8, t: u8) u21 {
-    if (!((b >= 0x81 and b <= 0x9F) or (b >= 0xE0 and b <= 0xEA))) return 0;
+    if (b >= 0xA0 and b <= 0xDF) return 0;
     if (t < 0x40 or t == 0x7F or t > 0xFC) return 0;
     const offset: u32 = if (t < 0x7F) 0x40 else 0x41;
     const lead_offset: u32 = if (b < 0xA0) 0x81 else 0xC1;
-    return @intCast(jis0208.decode((b - lead_offset) * 188 + t - offset));
+    return @intCast(jis0208.decode((@as(u32, b) -% lead_offset) *% 188 +% (t - offset)));
 }
 
 /// EUC-JP's common case: the code point of `b` and `t`, both from 0xA1,
