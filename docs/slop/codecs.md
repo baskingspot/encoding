@@ -20,9 +20,8 @@ switches on its state with `inline else` into `decodeAs`.
 `putNcr` for output; `read` for encoder input, a plain `u32` code point
 and length (ill-formed input reads as U+FFFD; `first` is 2 or 3, the
 UTF-8 length tested first), and `readScalar`, its `Scalar` form for
-cold paths; and `asciiRun`, `asciiRunOut`, `asciiPrefixBlocks`,
-`copyAscii`, `narrowAscii`, and `highBits` (big-endian safe) for ASCII
-runs. In a hot loop, never merge two paths into an optional or a struct
+cold paths; and `asciiRun`, `asciiRunOut`, `copyAscii`, `narrowAscii`,
+and `highBits` (big-endian safe) for ASCII runs. In a hot loop, never merge two paths into an optional or a struct
 holding a `u21`: LLVM passes it through memory on every character.
 Return early, or use a `u32` with 0 for none.
 

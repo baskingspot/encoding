@@ -79,12 +79,6 @@ pub const EncoderMode = enum(u1) { html, fatal };
 
 pub const replacement_character: u21 = 0xFFFD;
 
-/// The code units a decoder writes: `u8` for UTF-8, `u16` for UTF-16 in
-/// the machine's byte order.
-pub fn checkUnit(comptime Unit: type) void {
-    if (Unit != u8 and Unit != u16) @compileError("decoders write u8 (UTF-8) or u16 (UTF-16)");
-}
-
 /// The code units `cp` takes in UTF-8 (`u8`) or UTF-16 (`u16`).
 pub inline fn unitsOf(comptime Unit: type, cp: u21) usize {
     if (Unit == u16) return if (cp < 0x10000) 1 else 2;
@@ -300,19 +294,6 @@ pub fn mulAdd(a: usize, b: usize, c: usize) ?usize {
 
 /// The blocks the ASCII fast paths work in.
 pub const ascii_block = 16;
-
-/// The units at the start of `s`, bytes or UTF-16 units, in whole ASCII
-/// blocks: a multiple of `ascii_block` at or below the index of the first
-/// non-ASCII unit. The caller finishes the scan unit by unit.
-pub inline fn asciiPrefixBlocks(comptime Unit: type, s: []const Unit) usize {
-    const V = @Vector(ascii_block, Unit);
-    var i: usize = 0;
-    while (s.len - i >= ascii_block) : (i += ascii_block) {
-        const v: V = s[i..][0..ascii_block].*;
-        if (@reduce(.Or, v >= @as(V, @splat(0x80)))) break;
-    }
-    return i;
-}
 
 /// Copies ASCII bytes to UTF-8, or widens them to UTF-16. `src.len` is a
 /// multiple of `ascii_block`.

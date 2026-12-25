@@ -211,7 +211,9 @@ pub const Decoder = struct {
             @memcpy(buf[0..h], d.held[0..h]);
             const more = @min(4 - h, src.len - i);
             @memcpy(buf[h..][0..more], src[i..][0..more]);
-            const s = step(buf[0 .. h + more], last and i + more == src.len);
+            // Four bytes decide any sequence: `last` matters only in fewer,
+            // which are all there is.
+            const s = step(buf[0 .. h + more], last);
             const n: u8, const cp: ?u21 = switch (s) {
                 .more => {
                     // Everything left of `src` is part of the sequence.
@@ -301,17 +303,14 @@ pub const Encoder = struct {
         return .{ .gbk = e == .gbk };
     }
 
-    /// The bytes for `cp`, a non-ASCII scalar value, or null.
+    /// The bytes for `cp`, a non-ASCII scalar value that `encode` did not
+    /// find in index gb18030 (or GBK's U+20AC, which is there), or null.
     inline fn lookup(e: *const Encoder, cp: u21) ?Bytes {
         // Index gb18030 maps 0xA3 0xA0 to U+3000, so U+E5E5 has no bytes.
         if (cp == 0xE5E5) return null;
         if (e.gbk and cp == 0x20AC) return .{ .b = .{ 0x80, 0, 0, 0 }, .len = 1 };
         if (cp >= 0xE78D and cp <= 0xE864) {
             if (privateUse(cp)) |v| return .{ .b = .{ @intCast(v >> 8), @truncate(v), 0, 0 }, .len = 2 };
-        }
-        if (index.encode(cp)) |pointer| {
-            const b = twoBytes(pointer);
-            return .{ .b = .{ b[0], b[1], 0, 0 }, .len = 2 };
         }
         if (e.gbk) return null;
         var p = rangesPointer(cp);
@@ -363,7 +362,7 @@ pub const Encoder = struct {
                 }
             }
             var at: Pos = .{ .i = i, .o = o };
-            if (e.slowStep(Unit, src, dst, mode, s, &at)) |r| return r;
+            if (e.slowStep(dst, mode, s, &at)) |r| return r;
             i = at.i;
             o = at.o;
         }
@@ -372,18 +371,15 @@ pub const Encoder = struct {
 
     const Pos = struct { i: usize, o: usize };
 
-    /// The standard's encoder on `s`, read at `src[at.i]`, out of line.
+    /// The standard's encoder on `s`, read at `at.i`, out of line.
     /// Moves `at` past it, or returns the call's result.
     noinline fn slowStep(
         e: *const Encoder,
-        comptime Unit: type,
-        src: []const Unit,
         dst: []u8,
         mode: codec.EncoderMode,
         s: codec.Read,
         at: *Pos,
     ) ?EncodeResult {
-        _ = src;
         const i = at.i;
         const o = at.o;
         const cp: u21 = @intCast(s.cp);
