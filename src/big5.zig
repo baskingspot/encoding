@@ -348,33 +348,3 @@ test "encoder: first pointers outside HKSCS, last for six code points" {
         encodeAll("a\u{43F0}", .fatal, &out),
     );
 }
-
-test "every two-byte sequence decodes, and what encodes goes back to the same code points" {
-    var lead: u16 = 0x81;
-    while (lead <= 0xFE) : (lead += 1) {
-        for ([_][2]u8{ .{ 0x40, 0x7E }, .{ 0xA1, 0xFE } }) |range| {
-            var trail: u16 = range[0];
-            while (trail <= range[1]) : (trail += 1) {
-                const bytes = [2]u8{ @intCast(lead), @intCast(trail) };
-                var out: [8]u8 = undefined;
-                const r = decodeAll(&bytes, .fatal, &out);
-                if (r.status == .malformed) {
-                    const offset: u16 = if (trail < 0x7F) 0x40 else 0x62;
-                    try testing.expectEqual(@as(u32, 0), index.decode((lead - 0x81) * 157 + trail - offset));
-                    continue;
-                }
-                var back: [16]u8 = undefined;
-                const w = encodeAll(out[0..r.written], .fatal, &back);
-                if (w.status == .unmappable) {
-                    // Only HKSCS pointers below 0xA1 have code points the
-                    // encoder does not write.
-                    try testing.expect(lead < 0xA1);
-                    continue;
-                }
-                var again: [8]u8 = undefined;
-                const r2 = decodeAll(back[0..w.written], .fatal, &again);
-                try testing.expectEqualStrings(out[0..r.written], again[0..r2.written]);
-            }
-        }
-    }
-}

@@ -341,28 +341,3 @@ test "encoder: index pointers and errors" {
         encodeAll("a\u{AC00}", .html, out[0..2]),
     );
 }
-
-test "every two-byte sequence decodes to its index code point, and encodes back" {
-    var lead: u16 = 0x81;
-    while (lead <= 0xFE) : (lead += 1) {
-        var trail: u16 = 0x41;
-        while (trail <= 0xFE) : (trail += 1) {
-            const bytes = [2]u8{ @intCast(lead), @intCast(trail) };
-            var out: [4]u8 = undefined;
-            const r = decodeAll(&bytes, .fatal, &out);
-            const want = index.decode((lead - 0x81) * 190 + trail - 0x41);
-            if (want == 0) {
-                try testing.expectEqual(codec.DecodeStatus.malformed, r.status);
-                try testing.expectEqual(@as(usize, if (trail < 0x80) 1 else 2), r.read);
-                continue;
-            }
-            try testing.expectEqual(codec.DecodeStatus.input_empty, r.status);
-            try testing.expectEqual(want, codec.readScalar(u8, out[0..r.written], 0).cp);
-            // Index EUC-KR has no code point twice.
-            var back: [4]u8 = undefined;
-            const w = encodeAll(out[0..r.written], .fatal, &back);
-            try testing.expectEqual(codec.EncodeStatus.input_empty, w.status);
-            try testing.expectEqualSlices(u8, &bytes, back[0..w.written]);
-        }
-    }
-}

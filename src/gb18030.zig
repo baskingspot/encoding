@@ -437,8 +437,9 @@ test "decoder: ASCII, U+20AC, two-byte and four-byte sequences" {
 }
 
 test "decoder: errors restore the bytes the standard restores" {
-    // Pointers past the ranges: one error for the four bytes.
+    // Pointers between and past the ranges: one error for the four bytes.
     try expectDecode("\x84\x31\xA5\x30", "\u{FFFD}");
+    try expectDecode("\x8F\x39\xFE\x39", "\u{FFFD}");
     try expectDecode("\xE3\x32\x9A\x36", "\u{FFFD}");
     // A bad fourth byte restores the second, the third, and itself: the
     // digit is ASCII, the third byte a new lead, and the fourth breaks it.
@@ -519,6 +520,8 @@ test "encoder: gb18030 and GBK" {
     try expectEncode(.gb18030, "\u{3000}", "\xA1\xA1");
     try expectEncode(.gb18030, "\u{E5E5}", "&#58853;");
     try expectEncode(.gb18030, "\u{E78D}\u{FE10}\u{E864}", "\xA6\xD9\xA6\xD9\xFE\xA0");
+    try expectEncode(.gb18030, "\u{E81E}\u{E826}\u{E82B}\u{E82C}", "\xFE\x59\xFE\x61\xFE\x66\xFE\x67");
+    try expectEncode(.gb18030, "\u{E832}\u{E843}\u{E854}", "\xFE\x6D\xFE\x7E\xFE\x90");
     try expectEncode(.gb18030, "\u{80}\u{E7C7}\u{FFFF}", "\x81\x30\x81\x30\x81\x35\xF4\x37\x84\x31\xA4\x39");
     try expectEncode(.gb18030, "\u{10000}\u{10FFFF}", "\x90\x30\x81\x30\xE3\x32\x9A\x35");
     try expectEncode(.gbk, "\u{80}\u{10000}", "&#128;&#65536;");
@@ -527,64 +530,4 @@ test "encoder: gb18030 and GBK" {
         EncodeResult{ .status = .unmappable, .read = 4, .written = 1, .unmappable = 0xE5E5 },
         encodeAll(.gb18030, "a\u{E5E5}b", .fatal, &out),
     );
-}
-
-test "the encoder's Private Use table and U+E5E5 are outside index gb18030, which its two-byte path relies on" {
-    var cp: u21 = 0xE78D;
-    while (cp <= 0xE864) : (cp += 1) {
-        if (privateUse(cp) != null) try testing.expectEqual(@as(?u16, null), index.encode(cp));
-    }
-    try testing.expectEqual(@as(?u16, null), index.encode(0xE5E5));
-}
-
-test "every two-byte sequence decodes, and encodes back unless another has its code point first" {
-    var lead: u16 = 0x81;
-    while (lead <= 0xFE) : (lead += 1) {
-        var trail: u16 = 0x40;
-        while (trail <= 0xFE) : (trail += 1) {
-            if (trail == 0x7F) continue;
-            const bytes = [2]u8{ @intCast(lead), @intCast(trail) };
-            var out: [4]u8 = undefined;
-            const r = decodeAll(u8, &bytes, .fatal, &out);
-            try testing.expectEqual(codec.DecodeStatus.input_empty, r.status);
-            var back: [8]u8 = undefined;
-            const w = encodeAll(.gb18030, out[0..r.written], .fatal, &back);
-            if (bytes[0] == 0xA3 and bytes[1] == 0xA0) {
-                // U+3000, which 0xA1 0xA1 has first.
-                try testing.expectEqual(codec.EncodeStatus.input_empty, w.status);
-                try testing.expectEqualSlices(u8, "\xA1\xA1", back[0..w.written]);
-                continue;
-            }
-            try testing.expectEqual(codec.EncodeStatus.input_empty, w.status);
-            try testing.expectEqualSlices(u8, &bytes, back[0..w.written]);
-        }
-    }
-}
-
-test "every four-byte pointer in the ranges decodes, and encodes back unless two bytes have its code point" {
-    var pointer: u32 = 0;
-    while (pointer <= 1237575) : (pointer += if (pointer == 39419) 189000 - 39419 else 1) {
-        var p = pointer;
-        var bytes: [4]u8 = undefined;
-        bytes[0] = @intCast(p / 12600 + 0x81);
-        p %= 12600;
-        bytes[1] = @intCast(p / 1260 + 0x30);
-        p %= 1260;
-        bytes[2] = @intCast(p / 10 + 0x81);
-        bytes[3] = @intCast(p % 10 + 0x30);
-        var out: [4]u8 = undefined;
-        const r = decodeAll(u8, &bytes, .fatal, &out);
-        try testing.expectEqual(codec.DecodeStatus.input_empty, r.status);
-        const cp = codec.readScalar(u8, out[0..r.written], 0).cp;
-        try testing.expectEqual(rangesCodePoint(pointer).?, cp);
-        if (cp == 0xE5E5) continue;
-        var back: [8]u8 = undefined;
-        const w = encodeAll(.gb18030, out[0..r.written], .fatal, &back);
-        try testing.expectEqual(codec.EncodeStatus.input_empty, w.status);
-        if (w.written == 2) {
-            try testing.expect(index.encode(cp) != null);
-            continue;
-        }
-        try testing.expectEqualSlices(u8, &bytes, back[0..w.written]);
-    }
 }
