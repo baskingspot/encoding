@@ -19,25 +19,31 @@ const Error = props.Error;
 const fail = props.fail;
 
 /// A reader of `data` that hands it out a random number of bytes at a
-/// time, into a buffer of random size.
+/// time, into a buffer of random size, and fails now and then if `fussy`.
 const Trickle = struct {
     data: []const u8,
     at: usize = 0,
     rng: std.Random,
     max: usize,
+    fussy: bool,
+    /// Whether the last call failed.
+    refused: bool = false,
     interface: Reader,
 
-    fn init(data: []const u8, rng: std.Random, buffer: []u8) Trickle {
+    fn init(data: []const u8, rng: std.Random, buffer: []u8, fussy: bool) Trickle {
         return .{
             .data = data,
             .rng = rng,
             .max = 1 + rng.uintLessThan(usize, 40),
+            .fussy = fussy,
             .interface = .{ .vtable = &.{ .stream = stream }, .buffer = buffer, .seek = 0, .end = 0 },
         };
     }
 
     fn stream(r: *Reader, w: *Writer, limit: std.Io.Limit) Reader.StreamError!usize {
         const t: *Trickle = @fieldParentPtr("interface", r);
+        t.refused = t.fussy and t.rng.uintLessThan(u8, 4) == 0;
+        if (t.refused) return error.ReadFailed;
         if (t.at == t.data.len) return error.EndOfStream;
         const n = limit.minInt(@min(t.data.len - t.at, t.rng.uintAtMost(usize, t.max)));
         const written = try w.write(t.data[t.at..][0..n]);
@@ -110,7 +116,7 @@ fn decoderOptions(rng: std.Random) Decoder.Options {
 /// the output against one call of `Decoder`; in fatal mode, the output
 /// before the first error, then `error.ReadFailed` with `malformed` within
 /// three bytes of where one call reports it (a byte the decoder reads again
-/// may have come in an earlier read).
+/// may have come in an earlier read). A read the input fails is made again.
 fn checkReader(
     gpa: std.mem.Allocator,
     rng: std.Random,
@@ -127,7 +133,8 @@ fn checkReader(
 
     const in_buf = try gpa.alloc(u8, 1 + rng.uintLessThan(usize, 64));
     defer gpa.free(in_buf);
-    var trickle: Trickle = .init(src, rng, in_buf);
+    const fussy_input = rng.boolean();
+    var trickle: Trickle = .init(src, rng, in_buf, fussy_input);
     const buf = try randomBuffer(gpa, rng);
     defer gpa.free(buf);
     var dr: encoding.DecodingReader(Decoder) = .init(&trickle.interface, .init(enc, options), buf);
@@ -137,8 +144,9 @@ fn checkReader(
     defer got.deinit(gpa);
     var scratch: [128]u8 = undefined;
     // readSliceShort, readVec, and discard drop what they took from the
-    // buffer when the next read fails, so fatal mode does without them.
-    const ops: u8 = if (options.mode == .fatal) 5 else 8;
+    // buffer when the next read fails, so where reads fail they are not
+    // called.
+    const ops: u8 = if (options.mode == .fatal or fussy_input) 5 else 8;
     const end: Reader.Error = while (true) {
         const step: Reader.Error!void = switch (rng.uintLessThan(u8, ops)) {
             0 => if (buf.len == 0) {} else if (r.takeByte()) |b| try got.append(gpa, b) else |e| e,
@@ -221,7 +229,8 @@ fn checkReader(
                 try got.appendSlice(gpa, expected[got.items.len..][0..n]);
             },
         };
-        step catch |e| break e;
+        step catch |e| if (e != error.ReadFailed or !trickle.refused) break e;
+        trickle.refused = false;
     };
     // After an error, what the reader holds is still to be read.
     try got.appendSlice(gpa, r.buffered());
@@ -376,7 +385,10 @@ fn checkFailingOutput(arena: std.mem.Allocator, rng: std.Random, enc: Encoding, 
         if (rng.boolean() and w.buffer.len != 0) {
             const keep = rng.uintLessThan(usize, w.buffer.len);
             const room = 1 + rng.uintLessThan(usize, w.buffer.len - keep);
+            const kept = try arena.dupe(u8, w.buffered()[w.end -| keep..]);
             _ = w.writableSliceGreedyPreserve(keep, room) catch |e| break e;
+            if (!std.mem.endsWith(u8, w.buffered(), kept))
+                return fail("{s}: rebase did not preserve {d} bytes", .{ enc.name(), kept.len });
         }
         w.writeAll(piece) catch |e| break e;
     } else ew.end();

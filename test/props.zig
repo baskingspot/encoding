@@ -711,3 +711,62 @@ test "every character of an encoding, and those a bit away" {
         }
     };
 }
+
+test "a max length past usize is null, and no other is far past what an input needs" {
+    const most = std.math.maxInt(usize);
+    var units: [8]u16 = undefined;
+    var bytes: [8]u8 = undefined;
+    for (encoding.implemented) |enc| {
+        var d: Decoder = .init(enc, .{});
+        try testing.expectEqual(null, d.maxUtf8Len(most));
+        // One more byte, held as it may start a mark.
+        _ = d.decodeToUtf16("\xEF", &units, false);
+        try testing.expectEqual(null, d.maxUtf16Len(most));
+        if (enc.outputEncoding() != enc) continue;
+        var e: Encoder = .init(enc, .{});
+        try testing.expectEqual(null, e.maxLenFromUtf8(most));
+        try testing.expectEqual(null, e.maxLenFromUtf16(most));
+        e = .init(enc, .{ .mode = .fatal });
+        _ = e.encodeFromUtf8("\xE3", &bytes, false);
+        try testing.expectEqual(null, e.maxLenFromUtf8(most));
+        // The longest a byte and a unit can take: U+FFFD, and U+E5E5,
+        // which gb18030 lacks too. ISO-2022-JP may owe three more, to
+        // return to ASCII.
+        e = .init(enc, .{});
+        const bad: [64]u8 = @splat(0xFF);
+        const private: [64]u16 = @splat(0xE5E5);
+        var out: [64 * 10]u8 = undefined;
+        const from8 = e.maxLenFromUtf8(bad.len).?;
+        try testing.expect(from8 - e.encodeFromUtf8(&bad, &out, true).written <= 3);
+        e = .init(enc, .{});
+        const from16 = e.maxLenFromUtf16(private.len).?;
+        try testing.expect(from16 - e.encodeFromUtf16(&private, &out, true).written <= 3);
+    }
+    // An error for a leading surrogate, each unit, and half a unit.
+    var d: Decoder = .init(.utf_16le, .{ .bom = .keep });
+    _ = d.decodeToUtf16("\x00\xD8", &units, false);
+    try testing.expectEqual(4, d.maxUtf16Len(5).?);
+    try testing.expectEqual(4, d.decodeToUtf16("\x00\xDC\x00\xDC\x00", &units, true).written);
+}
+
+test "one-call conversions end the stream, and name the encoding a mark does" {
+    var units: [4]u16 = undefined;
+    const cut = try encoding.decodeToUtf16(Decoder, .shift_jis, "a\x81", &units, .{});
+    try testing.expectEqualSlices(u16, &.{ 'a', 0xFFFD }, cut.text);
+    var bytes: [4]u8 = undefined;
+    const marked = try encoding.decodeToUtf8(Decoder, .shift_jis, "\xEF\xBB\xBF\xFF", &bytes, .{ .mode = .fatal });
+    try testing.expectEqual(4, marked.malformed.?);
+    try testing.expectEqual(.utf_8, marked.encoding);
+}
+
+test "a mark after a mark or the start of one" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const marks = [_][]const u8{ "\xEF\xBB\xBF", "\xFE\xFF", "\xFF\xFE", "\xEF", "\xEF\xBB", "\xFE", "\xFF" };
+    // ISO-8859-7 has no 0xFF, so one held as a mark's start is an error
+    // that a mark can follow.
+    for ([_]Encoding{ .utf_8, .iso_8859_7 }) |enc| for (marks) |a| for (marks[0..3]) |b| {
+        const arena = f.next();
+        try checkDecoder(arena, f.ref, enc, try std.mem.concat(arena, u8, &.{ a, b }), 0);
+    };
+}
