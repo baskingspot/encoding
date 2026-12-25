@@ -61,7 +61,7 @@ pub const Hints = struct {
     /// such as `"com"` says nothing.
     tld: ?[]const u8 = null,
     /// A declared language, a BCP 47 tag such as `"ru"`, `"zh-TW"`, or
-    /// `"sr-Latn"`, as `<html lang>` or Content-Language gives it. It
+    /// `"sr-Latn"`, as `<html lang>` or one entry of Content-Language gives it. It
     /// makes the encodings of that language likelier.
     language: ?[]const u8 = null,
     /// Whether UTF-8 may be guessed. A browser that does not want pages to
@@ -158,7 +158,8 @@ pub fn DetectorWith(comptime tables: type) type {
         /// group's pairs, to which each of the group's languages adds the
         /// cost of each class's characters, counted from `bytes`.
         costs: [n_scored]u64,
-        /// How many times each byte from 0x80 was fed.
+        /// How many times each byte from 0x80 was fed. Wraps at 4 GiB of
+        /// one byte, so more input than that can shift a guess.
         bytes: [128]u32,
         decoders: [decoded.len]Dec,
         /// Whether each decoder has read no malformed sequence.
@@ -366,17 +367,15 @@ pub fn DetectorWith(comptime tables: type) type {
                     // A character the input so far cuts off is not scored
                     // yet, though the single-byte candidates scored its
                     // bytes: charge it about what a common one costs.
-                    var probe = d.decoders[2 + j];
-                    var buf: [4]u16 = undefined;
-                    const cut_off = probe.decodeToUtf16(&.{}, &buf, true).status == .malformed;
-                    const cut: f64 = if (cut_off) pending_bits else 0;
+                    const cut: f64 = if (cutOff(d.decoders[2 + j])) pending_bits else 0;
                     cost[comptime indexOf(e)] = @as(f64, @floatFromInt(d.costs[sb.len + j])) / unit - bonus + cut;
                 }
             }
             const iso = comptime indexOf(.iso_2022_jp);
             const utf8 = comptime indexOf(.utf_8);
             cost[iso] = 0;
-            cost[utf8] = 0;
+            // A character cut off is no evidence of UTF-8 by itself.
+            cost[utf8] = if (d.alive[0] and cutOff(d.decoders[0])) pending_bits else 0;
             for (&cost, candidates) |*c, e| c.* += @as(f64, @floatFromInt(prior(e))) / unit;
             // Valid UTF-8 and ISO-2022-JP with characters outside ASCII
             // win outright; with none, they cost what ASCII costs
@@ -416,6 +415,13 @@ pub fn DetectorWith(comptime tables: type) type {
             return out[0..m];
         }
 
+        /// Whether the input so far ends inside a character.
+        fn cutOff(dec: Dec) bool {
+            var probe = dec;
+            var buf: [4]u16 = undefined;
+            return probe.decodeToUtf16(&.{}, &buf, true).status == .malformed;
+        }
+
         /// The cost of either of two events, from their costs, in bits.
         fn addProbabilities(a: f64, b: f64) f64 {
             const lo = @min(a, b);
@@ -443,11 +449,12 @@ pub fn DetectorWith(comptime tables: type) type {
         /// its group.
         const Hinted = struct {
             tags: [2]?[]const u8 = @splat(null),
-            groups: std.bit_set.Static(groups.len + tables.cjk.len) = .empty,
+            groups: [2]?usize = @splat(null),
 
             fn of(hints: Hints) Hinted {
                 var h: Hinted = .{};
-                if (hints.tld) |t| {
+                if (hints.tld) |host| {
+                    const t = std.mem.trimEnd(u8, host, "."); // "example.jp." is absolute
                     const label = if (std.mem.findScalarLast(u8, t, '.')) |dot| t[dot + 1 ..] else t;
                     for (tld_languages) |pair| {
                         if (std.ascii.eqlIgnoreCase(pair[0], label)) {
@@ -465,12 +472,13 @@ pub fn DetectorWith(comptime tables: type) type {
                 const trained = for (tables.languages) |l| {
                     if (std.ascii.eqlIgnoreCase(l.tag, key)) break true;
                 } else false;
-                if (trained and g < groups.len) h.tags[i] = key else h.groups.set(g);
+                if (trained and g < groups.len) h.tags[i] = key else h.groups[i] = g;
             }
 
             /// How many hints point to a language of a group.
             fn count(h: Hinted, tag: ?[]const u8, group: usize) i64 {
-                var n: i64 = @intFromBool(h.groups.isSet(group));
+                var n: i64 = 0;
+                for (h.groups) |g| n += @intFromBool(g == group);
                 if (tag) |t| for (h.tags) |ht| {
                     if (ht) |x| n += @intFromBool(std.ascii.eqlIgnoreCase(x, t));
                 };
@@ -501,6 +509,9 @@ fn languageKey(tag: []const u8) []const u8 {
     var traditional = false;
     var latin = false;
     while (it.next()) |sub| {
+        // A script says more than the region after it: "zh-Hans-HK". What
+        // follows a singleton is an extension or private use.
+        if (sub.len == 1 or std.ascii.eqlIgnoreCase(sub, "hans")) break;
         for ([_][]const u8{ "hant", "tw", "hk", "mo" }) |t| {
             traditional = traditional or std.ascii.eqlIgnoreCase(sub, t);
         }
@@ -639,6 +650,24 @@ test "UTF-8 wins when allowed" {
     try testing.expectEqual(Encoding.utf_8, d.guess(.{}).encoding);
     var out: [Detector.candidates.len]Guess = undefined;
     for (d.guesses(.{ .allow_utf8 = false }, &out)) |g| try testing.expect(g.encoding != .utf_8);
+}
+
+test "a character cut off at the end does not make text UTF-8" {
+    var d: Detector = .init();
+    d.feed("Il est all\xE9");
+    try testing.expectEqual(Encoding.windows_1252, d.guess(.{}).encoding);
+}
+
+test "hints: a script outranks the region after it, and a host name may be absolute" {
+    var d: Detector = .init();
+    d.feed("a");
+    for ([_][]const u8{ "zh-Hans-HK", "zh-Hans-TW", "zh-CN-x-tw", "zh" }) |tag| {
+        try testing.expectEqual(Encoding.gbk, d.guess(.{ .language = tag }).encoding);
+    }
+    for ([_][]const u8{ "zh-Hant-CN", "zh-HK" }) |tag| {
+        try testing.expectEqual(Encoding.big5, d.guess(.{ .language = tag }).encoding);
+    }
+    try testing.expectEqual(Encoding.shift_jis, d.guess(.{ .tld = "example.co.jp." }).encoding);
 }
 
 test "the same guesses however the input is split" {
