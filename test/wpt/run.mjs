@@ -2,7 +2,7 @@
 // tests under Node against this package built as WebAssembly
 // (test/wpt/wasm.zig, `zig build wpt-wasm`).
 //
-//   node test/wpt/run.mjs [--filter SUBSTRING] [--verbose] [--strict]
+//   node test/wpt/run.mjs [--filter SUBSTRING] [--verbose]
 //
 // Each test runs in a fresh VM context with testharness.js, a TextDecoder,
 // TextEncoder, TextDecoderStream, and TextEncoderStream built on the
@@ -11,7 +11,7 @@
 // submission and links whose URL queries are encoded by it in the page's
 // encoding, as a browser does. test/wpt/expectations.txt lists the tests
 // that cannot run here or cannot pass, and why; a failure it does not list
-// fails the run, and with --strict so does a listed test that passes.
+// fails the run, and so does a listed test that passes.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -27,7 +27,6 @@ const option = (name) => {
 };
 const filter = option("--filter");
 const verbose = flag("--verbose");
-const strict = flag("--strict");
 
 // The package.
 
@@ -831,7 +830,7 @@ for (const t of listTests()) {
         if (e) {
           e.used++;
           unexpectedPass++;
-          if (verbose || strict) problems.push(`${id} :: ${s.name}: passes, but expectations.txt lists it (${e.why})`);
+          problems.push(`${id} :: ${s.name}: passes, but expectations.txt lists it (${e.why})`);
         }
       } else if (e) {
         e.used++;
@@ -857,6 +856,6 @@ for (const e of expectations) {
 console.log(
   `\nwpt: ${pass} passed, ${fail} failed, ${expectedFail} failed as expected, ${unexpectedPass} passed though listed, ${skipped} files skipped, ${bad} harness errors`,
 );
-const failing = fail + bad + (strict ? unexpectedPass : 0) + (filter ? 0 : expectations.filter((e) => !e.used).length);
+const failing = fail + bad + unexpectedPass + (filter ? 0 : expectations.filter((e) => !e.used).length);
 if (problems.length) console.log(problems.slice(0, 200).join("\n"));
 process.exit(failing ? 1 : 0);
