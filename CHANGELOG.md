@@ -7,7 +7,7 @@ All notable changes to encoding are recorded here. The format follows
 
 ### Added
 
-- `Encoding`: every encoding in the Encoding Standard, plus `ibm437` and `ibm850`, with `forLabel` (the standard's label table), `name`, `outputEncoding`, `forBom`, and `isImplemented`.
+- `Encoding`: every encoding in the Encoding Standard, plus `ibm437` and `ibm850`, with `forLabel` (the standard's label table), `name`, `outputEncoding`, and `forBom`.
 - `Decoder`: streaming `decodeToUtf8` and `decodeToUtf16` into caller buffers, `.replacement` or `.fatal` errors, byte order mark handling (`.sniff`, `.remove`, `.keep`), and `maxUtf8Len` and `maxUtf16Len`.
 - `Encoder`: streaming `encodeFromUtf8` and `encodeFromUtf16` into caller buffers, `.html` (numeric character references) or `.fatal` errors, and `maxLenFromUtf8` and `maxLenFromUtf16`.
 - Decoders and encoders for UTF-8, UTF-16LE, UTF-16BE, replacement, x-user-defined, and the 28 single-byte encodings (IBM866, ISO-8859-2 to -16, KOI8-R, KOI8-U, macintosh, windows-874, windows-1250 to -1258, x-mac-cyrillic).
@@ -37,6 +37,10 @@ All notable changes to encoding are recorded here. The format follows
 
 ### Fixed
 
+- `Detector`: text whose only byte from 0x80 is at the end, such as "all\xE9", is no longer guessed as UTF-8; `language` tags with a script and a region ("zh-Hans-HK") hint by the script; and an absolute host name ("example.co.jp.") hints like any other.
+- `DecodingReader`: output that an unbuffered writer refused is kept for the next read, where it was lost (`takeDelimiterExclusive` on a line longer than the buffer dropped a character), and `streamExact` into a fixed writer of just that size works.
+- `EncodingWriter`: an `output` with room for the text but fewer than 10 bytes to spare no longer fails, and `flush` and `end` after `end` or a failure return `error.WriteFailed`, as every other call does, where they succeeded or panicked.
+- UTF-8 decoding into a full buffer reports the error that comes next, or the end of the input, where it asked for more room.
 - Decoding UTF-16LE or UTF-16BE with many unpaired surrogates is linear in the input: it was quadratic.
 
 ### Removed

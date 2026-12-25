@@ -125,7 +125,6 @@ fn decodeBody(comptime Unit: type, src: []const u8, dst: []Unit, last: bool, mod
     var o: usize = 0;
     while (i < src.len) {
         const room = dst.len - o;
-        if (room == 0) return .{ .status = .output_full, .read = i, .written = o };
         // No byte makes more than one unit of either output, so a window
         // of `room` bytes fits.
         const window = src[i..][0..@min(src.len - i, room)];

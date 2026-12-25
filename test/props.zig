@@ -72,7 +72,8 @@ pub fn Converted(comptime Out: type) type {
 /// reading `In`, in `calls`, going on after each error. An error's `in` is
 /// never before its call's input: what earlier calls read stays read. So
 /// with `want`, each error's offset must be the one there, or its call's
-/// start if that is later.
+/// start if that is later, and a decoder may not say `output_full` when an
+/// error or the end is all that is left.
 pub fn convert(
     comptime In: type,
     comptime Out: type,
@@ -80,7 +81,7 @@ pub fn convert(
     coder: anytype,
     src: []const In,
     calls: Calls,
-    want: ?[]const Mark,
+    want: ?Converted(Out),
 ) Error!Converted(Out) {
     const decoding = @TypeOf(coder.*) == Decoder;
     const name = coder.encoding.name();
@@ -129,6 +130,12 @@ pub fn convert(
                 },
                 .output_full => {
                     if (calls.room == .max) return fail("{s}: output_full in the max length, {d}", .{ name, room });
+                    if (want) |w| if (decoding) {
+                        const full = units.items.len;
+                        const k_err = errors.items.len;
+                        const next = if (k_err < w.errors.len) w.errors[k_err].out else w.units.len;
+                        if (full == next) return fail("{s}: output_full with nothing to write", .{name});
+                    };
                     stalled = r.read == 0 and r.written == 0;
                     if (stalled and room >= min_room)
                         return fail("{s}: no progress with room for {d}", .{ name, room });
@@ -139,7 +146,8 @@ pub fn convert(
                         .out = units.items.len,
                         .cp = if (decoding) 0 else r.unmappable,
                     };
-                    if (want) |marks| {
+                    if (want) |w| {
+                        const marks = w.errors;
                         if (errors.items.len == marks.len)
                             return fail("{s}: more errors than {d}", .{ name, marks.len });
                         var expected = marks[errors.items.len];
@@ -170,7 +178,7 @@ fn check(
     want: Converted(Out),
 ) Error!void {
     var coder = init;
-    const got = try convert(In, Out, arena, &coder, src, calls, want.errors);
+    const got = try convert(In, Out, arena, &coder, src, calls, want);
     if (got.errors.len != want.errors.len)
         return fail("{s}: {d} errors, not {d}", .{ init.encoding.name(), got.errors.len, want.errors.len });
     if (std.mem.eql(Out, got.units, want.units)) return;
@@ -462,16 +470,20 @@ fn shrinking(
     return if (checkInput(context, best[0..len])) err else |e| e;
 }
 
-/// What the generated tests share: the reference, memory for one case at a
+/// The reference, whose indexes the first test to need them parses for all.
+var shared_reference: ?Reference = null;
+
+/// What each generated test has: the reference, memory for one case at a
 /// time, and random numbers from the test seed.
 pub const Fixture = struct {
-    ref: Reference,
+    ref: *const Reference,
     arena: std.heap.ArenaAllocator,
     prng: std.Random.DefaultPrng,
 
     pub fn init() !Fixture {
+        if (shared_reference == null) shared_reference = try .init(std.heap.page_allocator);
         return .{
-            .ref = try .init(std.heap.page_allocator),
+            .ref = &shared_reference.?,
             .arena = .init(std.heap.page_allocator),
             .prng = .init(testing.random_seed),
         };
@@ -479,7 +491,6 @@ pub const Fixture = struct {
 
     pub fn deinit(f: *Fixture) void {
         f.arena.deinit();
-        f.ref.deinit();
         f.* = undefined;
     }
 
@@ -489,6 +500,17 @@ pub const Fixture = struct {
         return f.arena.allocator();
     }
 };
+
+/// Big-endian runs are under qemu, hundreds of times slower. They look for
+/// mistakes in byte order, which a few inputs through every loop show; what
+/// goes through every character or sequence is left to the others.
+const big_endian = @import("builtin").target.cpu.arch.endian() == .big;
+
+/// How many inputs a generated test has for `enc`.
+pub fn rounds(enc: Encoding, multi_byte: usize, single_byte: usize) usize {
+    const n = if (multiByte(enc)) multi_byte else single_byte;
+    return if (big_endian) @max(1, n / 10) else n;
+}
 
 /// An encoding whose sequences are longer than one byte.
 pub fn multiByte(enc: Encoding) bool {
@@ -514,9 +536,9 @@ test "decoders on generated input" {
             return checkDecoder(arena.allocator(), c.ref, c.enc, src, c.seed);
         }
     };
-    for (encoding.implemented) |enc| for (0..if (multiByte(enc)) 60 else 12) |_| {
-        const src = try decoderInput(f.next(), rng, &f.ref, enc, 700);
-        try shrinking(u8, src, DecoderCase{ .ref = &f.ref, .enc = enc, .seed = rng.int(u64) }, DecoderCase.run);
+    for (encoding.implemented) |enc| for (0..rounds(enc, 60, 12)) |_| {
+        const src = try decoderInput(f.next(), rng, f.ref, enc, 700);
+        try shrinking(u8, src, DecoderCase{ .ref = f.ref, .enc = enc, .seed = rng.int(u64) }, DecoderCase.run);
     };
 }
 
@@ -537,9 +559,9 @@ test "encoders on generated input" {
                 return checkEncoder(Unit, arena.allocator(), c.ref, c.enc, src, c.seed);
             }
         };
-        for (0..if (multiByte(enc)) 60 else 12) |_| {
-            const src = try encoderInput(Unit, f.next(), rng, &f.ref, enc, 400);
-            const case: EncoderCase = .{ .ref = &f.ref, .enc = enc, .seed = rng.int(u64) };
+        for (0..rounds(enc, 60, 12)) |_| {
+            const src = try encoderInput(Unit, f.next(), rng, f.ref, enc, 400);
+            const case: EncoderCase = .{ .ref = f.ref, .enc = enc, .seed = rng.int(u64) };
             try shrinking(Unit, src, case, EncoderCase.run);
         }
     };
@@ -558,11 +580,12 @@ pub fn sequences(arena: Allocator) ![]u8 {
 }
 
 test "decoders on every byte pair and the short runs that build sequences" {
+    if (big_endian) return error.SkipZigTest;
     var f: Fixture = try .init();
     defer f.deinit();
     const arena = f.next();
     const src = try sequences(arena);
-    for (encoding.implemented) |enc| if (multiByte(enc)) try checkOneCall(arena, &f.ref, enc, src);
+    for (encoding.implemented) |enc| if (multiByte(enc)) try checkOneCall(arena, f.ref, enc, src);
 }
 
 /// One call of `enc`'s decoder to each output, in one mode each.
@@ -587,21 +610,24 @@ test "one byte among ASCII, and one ASCII byte among others, at every offset of 
     };
     for (encoding.implemented) |enc| for (fills) |fill| {
         if (fill[1] < 0x20 and enc != .iso_2022_jp) continue;
+        // One single-byte table stands for all: they share the loops.
+        if (!multiByte(enc) and enc != .windows_1252 and enc != .x_user_defined) continue;
         var buf: [67]u8 = undefined;
         for ([_]usize{ 17, 67 }) |len| for (0..len) |at| {
             @memset(&buf, fill[0]);
             buf[at] = fill[1];
-            try checkOneCall(f.next(), &f.ref, enc, buf[0..len]);
+            try checkOneCall(f.next(), f.ref, enc, buf[0..len]);
             if (enc.outputEncoding() != enc or len != 67) continue;
-            try checkEncoder(u8, f.next(), &f.ref, enc, buf[0..len], null);
+            try checkEncoder(u8, f.next(), f.ref, enc, buf[0..len], null);
             var wide: [67]u16 = undefined;
             for (buf, &wide) |b, *u| u.* = b;
-            try checkEncoder(u16, f.next(), &f.ref, enc, wide[0..len], null);
+            try checkEncoder(u16, f.next(), f.ref, enc, wide[0..len], null);
         };
     };
 }
 
 test "every character of an encoding, and those a bit away" {
+    if (big_endian) return error.SkipZigTest;
     var f: Fixture = try .init();
     defer f.deinit();
     for (encoding.implemented) |enc| if (enc.outputEncoding() == enc) {
@@ -620,7 +646,7 @@ test "every character of an encoding, and those a bit away" {
                     try appendUnits(Unit, arena, &text, near);
                 }
             }
-            try checkEncoder(Unit, arena, &f.ref, enc, text.items, null);
+            try checkEncoder(Unit, arena, f.ref, enc, text.items, null);
         }
     };
 }

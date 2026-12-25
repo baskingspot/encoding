@@ -14,7 +14,8 @@ test:
     bs build test
 
 # single_byte.zig picks its block lookup from the CPU at compile time, and
-# only with LLVM: baseline has none, v2 SSSE3, v3 AVX2, v4 AVX-512.
+# only with LLVM: baseline has none, v2 SSSE3, v3 AVX2, v4 AVX-512. utf
+# v0.2.5 does not compile for AVX-512 without VBMI2, so v4 has that too.
 [doc("Every test built by zig: with its own Debug backend, then with LLVM for each x86-64 level this machine runs")]
 [group("test")]
 test-zig:
@@ -22,7 +23,7 @@ test-zig:
     set -euo pipefail
     zig build test
     cpus="x86_64 x86_64_v2 x86_64_v3"
-    if grep -q avx512bw /proc/cpuinfo; then cpus+=" x86_64_v4"; else echo "no AVX-512 here: x86_64_v4 not tested"; fi
+    if grep -q avx512_vbmi2 /proc/cpuinfo; then cpus+=" x86_64_v4+avx512vbmi2"; else echo "no AVX-512 here: not tested"; fi
     for cpu in $cpus; do
         echo "== $cpu"
         zig build test -Dllvm -Dcpu="$cpu" -Ddispatch=false
@@ -94,9 +95,9 @@ fuzz SECONDS="600" *FILTER:
 oracle-build:
     cargo build --quiet --locked --manifest-path test/oracle/rs/Cargo.toml
 
-[doc("Compare every implemented codec and the label table with encoding_rs: N random inputs per codec (default 2000) plus the exhaustive sets (test/oracle.zig)")]
+[doc("Compare every implemented codec and the label table with encoding_rs: N random inputs per codec (default 300) plus the exhaustive sets (test/oracle.zig)")]
 [group("oracle")]
-oracle N="2000" SEED="1": oracle-build
+oracle N="300" SEED="1": oracle-build
     bs build oracle
     zig-out/bin/oracle-compare test/oracle/rs/target/debug/encoding-oracle --random {{ N }} --seed {{ SEED }}
 

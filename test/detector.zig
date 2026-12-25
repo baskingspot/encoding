@@ -65,8 +65,8 @@ test "detector on generated input" {
     var f: props.Fixture = try .init();
     defer f.deinit();
     const rng = f.prng.random();
-    for (encoding.implemented) |enc| for (0..8) |_| {
-        const src = try props.decoderInput(f.next(), rng, &f.ref, enc, 700);
+    for (encoding.implemented) |enc| for (0..props.rounds(enc, 8, 8)) |_| {
+        const src = try props.decoderInput(f.next(), rng, f.ref, enc, 700);
         checkDetector(rng, src) catch |err| {
             std.debug.print("input: {x}\n", .{src});
             return err;
