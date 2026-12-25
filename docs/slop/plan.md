@@ -303,6 +303,10 @@ Measured, and easy to undo by accident:
 - **Detection's corpus** lives on Wikipedia, which deletes revisions, and
   each deletion breaks `just detect-check`. Whether to keep a copy of our own
   is with the owner.
-- **README's speeds** are from before the Zig 0.17 port and utf v0.2.5
-  (readme-numbers-20261103.md, utf-repin-20261104.md). Rerun
-  `just bench-compare`, about three hours, before quoting them for a release.
+- **README's speeds** against ICU, iconv, and Go, and for x86-64-v3 and
+  baseline builds, are from before the Zig 0.17 port (readme-numbers-20261103.md,
+  utf-repin-20261104.md). Those against encoding_rs are current
+  (readme-speed-20261225.md). `BENCHTIME_MS=20 just bench-compare` over every
+  arm takes about three hours, `arms="rust zig"` one.
+- **Single-byte decode to UTF-16** measured 14% slower than in November
+  (readme-speed-20261225.md). Not looked into.

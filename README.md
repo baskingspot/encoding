@@ -135,33 +135,33 @@ The Encoding Standard is the specification, word for word: its decoder and encod
 
 ## Performance
 
-Measured on one machine: an Intel Xeon (Ice Lake server) at 2.60 GHz, a 4-vCPU cloud VM with AVX-512, Linux 6.1, before the Zig 0.17 port. The host is shared, so read the ratios rather than the absolute speeds. Each arm runs as a server pinned to one core, every arm times a row back to back in an order that rotates, and a row's ratio is the median of ten paired rounds; `bench/README.md` has the method. Above 1x, this package is faster.
+Measured on one machine: an Intel Xeon (Ice Lake server) at 2.60 GHz, a 4-vCPU cloud VM with AVX-512, Linux 6.1. The comparison with encoding_rs is from December 2026, with Zig 0.17.1; the tables under "Against ICU, iconv, and Go" and "Other CPUs" are from November 2026, with Zig 0.16. The host is shared, so read the ratios rather than the absolute speeds. Each arm runs as a server pinned to one core, every arm times a row back to back in an order that rotates, and a row's ratio is the median of ten paired rounds; `bench/README.md` has the method. Above 1x, this package is faster.
 
 ### Against encoding_rs
 
-encoding_rs 0.8.44, built for Rust's default x86-64 target with its own SSE2 code; this package built for the host CPU. Inputs of 4 KiB to 1 MiB: the geometric mean of each family's encodings and inputs, in GB/s of input and as a multiple of encoding_rs's speed. Single-byte is the standard's 28 single-byte encodings.
+encoding_rs 0.8.44, built by Rust 1.99.1 for the default x86-64 target, with its own SSE2 code; this package built for the host CPU. Inputs of 4 KiB to 1 MiB: the geometric mean of each family's encodings and inputs, in GB/s of input and as a multiple of encoding_rs's speed. Single-byte is the standard's 28 single-byte encodings.
 
 Realistic text, web pages, mail, subtitles, and CSV, written from Wikipedia articles in each encoding's language:
 
 | Family                | Decode to UTF-8 | Decode to UTF-16 | Encode from UTF-8 | Encode from UTF-16 |
 | --------------------- | --------------: | ---------------: | ----------------: | -----------------: |
-| UTF-8                 |    13.74, 1.36x |      4.51, 4.57x |      14.12, 0.23x |        9.91, 9.72x |
-| UTF-16LE and UTF-16BE |     6.80, 6.01x |    37.54, 14.42x |                   |                    |
-| Single-byte (the 28)  |     3.51, 3.64x |      7.66, 5.19x |       1.89, 3.67x |        7.20, 5.84x |
-| Japanese              |     0.65, 1.72x |      1.09, 2.24x |      0.54, 13.69x |       0.63, 18.20x |
-| Chinese               |     0.69, 1.84x |      0.97, 1.84x |      0.57, 38.97x |       0.72, 54.44x |
-| Korean                |     0.71, 1.14x |      0.83, 1.36x |       0.51, 5.00x |        0.90, 8.05x |
+| UTF-8                 |    13.89, 1.32x |      4.56, 4.37x |      13.63, 0.23x |       9.74, 10.22x |
+| UTF-16LE and UTF-16BE |     7.29, 6.32x |    39.08, 18.56x |                   |                    |
+| Single-byte (the 28)  |     4.00, 4.01x |      6.57, 4.00x |       2.15, 4.31x |        6.94, 5.62x |
+| Japanese              |     0.65, 1.65x |      1.12, 2.36x |       0.50, 8.25x |       0.61, 11.80x |
+| Chinese               |     0.70, 1.84x |      0.87, 1.66x |      0.54, 22.91x |       0.77, 37.26x |
+| Korean                |     0.67, 1.12x |      0.81, 1.34x |       0.55, 5.16x |        0.90, 7.67x |
 
 Synthetic text: English ASCII only, the language's non-ASCII characters only, the two alternating, and random bytes:
 
 | Family                | Decode to UTF-8 | Decode to UTF-16 | Encode from UTF-8 | Encode from UTF-16 |
 | --------------------- | --------------: | ---------------: | ----------------: | -----------------: |
-| UTF-8                 |     6.30, 1.26x |      3.46, 3.17x |      15.83, 0.32x |       14.21, 9.65x |
-| UTF-16LE and UTF-16BE |     7.35, 4.93x |     18.45, 7.61x |                   |                    |
-| Single-byte (the 28)  |     5.51, 6.97x |      8.08, 6.56x |       2.02, 4.84x |        4.65, 6.54x |
-| Japanese              |     1.27, 2.41x |      1.54, 2.66x |       0.99, 7.08x |        1.21, 8.51x |
-| Chinese               |     1.28, 1.99x |      1.34, 1.90x |      1.14, 15.74x |       1.25, 16.58x |
-| Korean                |     1.34, 1.46x |      1.41, 1.64x |       1.05, 3.54x |        1.48, 4.79x |
+| UTF-8                 |     6.34, 1.23x |      3.65, 3.23x |      15.47, 0.32x |      13.82, 10.48x |
+| UTF-16LE and UTF-16BE |     7.75, 5.78x |     19.10, 9.57x |                   |                    |
+| Single-byte (the 28)  |     5.82, 7.27x |      7.10, 5.64x |       2.27, 5.56x |        4.44, 6.29x |
+| Japanese              |     1.27, 2.33x |      1.56, 2.76x |       0.95, 5.04x |        1.20, 6.28x |
+| Chinese               |     1.26, 1.98x |      1.32, 1.85x |      1.11, 10.73x |       1.29, 12.54x |
+| Korean                |     1.31, 1.46x |      1.40, 1.62x |       1.14, 3.50x |        1.51, 4.63x |
 
 UTF-16 has no encoder in the standard. Encoding UTF-8 to UTF-8 is a copy for encoding_rs, whose input is a Rust `&str` and already valid; this package validates it.
 
@@ -169,27 +169,27 @@ Calls on 16 bytes, which measure the cost of starting a call, median nanoseconds
 
 | Family                | Decode to UTF-8 | Decode to UTF-16 | Encode from UTF-8 | Encode from UTF-16 |
 | --------------------- | --------------: | ---------------: | ----------------: | -----------------: |
-| UTF-8                 |     19.0 / 15.6 |      20.5 / 18.1 |        11.9 / 9.2 |        12.8 / 15.3 |
-| UTF-16LE and UTF-16BE |     14.9 / 16.8 |      13.1 / 19.3 |                   |                    |
-| Single-byte (the 28)  |      9.9 / 13.8 |      10.2 / 13.7 |        9.0 / 14.9 |        10.2 / 15.8 |
-| Japanese              |     29.3 / 34.0 |      27.5 / 30.2 |       22.1 / 28.2 |        22.3 / 29.5 |
-| Chinese               |      9.6 / 14.5 |      10.8 / 14.6 |        8.5 / 12.7 |         9.1 / 13.8 |
-| Korean                |      9.2 / 14.1 |      10.2 / 14.5 |        8.6 / 13.2 |         9.5 / 14.1 |
+| UTF-8                 |     15.3 / 16.1 |      16.7 / 17.3 |        11.7 / 9.2 |        13.0 / 16.0 |
+| UTF-16LE and UTF-16BE |     12.4 / 19.8 |      10.5 / 20.5 |                   |                    |
+| Single-byte (the 28)  |      8.1 / 14.1 |       8.1 / 13.8 |        8.5 / 14.7 |         9.7 / 15.8 |
+| Japanese              |     29.2 / 30.8 |      24.0 / 32.9 |       23.2 / 27.1 |        20.9 / 28.8 |
+| Chinese               |      7.8 / 15.0 |       8.6 / 15.5 |        8.1 / 13.1 |         8.8 / 14.6 |
+| Korean                |      7.2 / 13.9 |       8.2 / 15.1 |        8.0 / 12.5 |         9.0 / 14.2 |
 
-Over every row encoding_rs has, 6,688 of them (each encoding, operation, shape, and size from 16 bytes to 1 MiB), this package is 3.55x encoding_rs's speed, geometric mean: 3.03x decoding and 4.19x encoding. 123 rows are slower beyond their 95% interval, 44 of them UTF-8 to UTF-8.
+Over every row encoding_rs has, 6,688 of them (each encoding, operation, shape, and size from 16 bytes to 1 MiB), this package is 3.60x encoding_rs's speed, geometric mean: 3.17x decoding and 4.12x encoding. 102 rows are slower beyond their 95% interval, 44 of them UTF-8 to UTF-8.
 
 Where encoding_rs is faster:
 
-- Encoding UTF-8 as UTF-8, 0.11 to 0.79x, for the reason above.
-- UTF-8 decode on 16 bytes (0.67 to 0.93x; 19 ns against 16 to UTF-8), on a few ASCII rows up to 4 KiB (0.85 to 0.97x), and of random bytes to UTF-16 (0.78 to 0.95x).
-- Shift_JIS and Big5 decode of Japanese and Chinese text up to 4 KiB: 0.75 to 0.96x on 27 rows, though mostly 1.1 to 2.5x from 64 KiB up.
-- Single-byte decode to UTF-8 of Latin text with few accented letters at 64 to 256 bytes, and of macintosh at 4 to 64 KiB: 0.79 to 0.97x on 16 rows.
-- UTF-16 decode of random bytes (0.58 to 0.98x) and of some 16-byte inputs (0.87 to 0.94x), and x-user-defined encode at 16 bytes (0.67 to 0.85x).
+- Encoding UTF-8 as UTF-8, 0.11 to 0.81x, for the reason above.
+- Shift_JIS decode to UTF-8, and Big5 decode, of Japanese and Chinese text from 64 bytes to 4 KiB: 0.76 to 0.96x on 30 rows. From 64 KiB up they are 1.1 to 2.9x, but for Big5 CSV to UTF-16 (0.88x).
+- Single-byte decode to UTF-8 of Latin text with few accented letters at 256 bytes to 4 KiB, and of macintosh at 4 to 64 KiB: 0.81 to 0.94x on 14 rows.
+- x-user-defined at 16 bytes (0.77 to 0.87x on 4 rows) and UTF-16 decode of 64 random bytes (0.67 to 0.88x on 3).
+- Six more rows at 0.90 to 0.97x: UTF-8 decode of ASCII from 64 KiB up, EUC-KR mail decode at 4 KiB, and encoding a few UTF-8 inputs of 256 bytes to ISO-8859-15 and windows-1254.
 - Size: see below.
 
 ### Against ICU, iconv, and Go
 
-ICU 78, glibc's iconv, GNU libiconv, and Go's golang.org/x/text, each on the rows where its output matches the standard's (their tables and error handling differ in places, so 3 to 8% of each one's rows are left out):
+Measured in November 2026, with Zig 0.16. ICU 78, glibc's iconv, GNU libiconv, and Go's golang.org/x/text, each on the rows where its output matches the standard's (their tables and error handling differ in places, so 3 to 8% of each one's rows are left out):
 
 | Direction |                        ICU |               glibc iconv |              GNU libiconv |                 Go x/text |
 | --------- | -------------------------: | ------------------------: | ------------------------: | ------------------------: |
@@ -216,11 +216,11 @@ Everything above is this package built for the host CPU, which has AVX-512, agai
 | Korean encode        |        4.87x |     4.69x |    3.98x |          2.56x |     2.48x |    2.34x |
 | Every row            |        6.69x |     5.39x |    3.81x |          2.05x |     1.80x |    1.65x |
 
-(UTF-8 to UTF-8 is left out. The three builds were timed in one run of their own, so the host columns differ a little from the tables above.) Every conversion between UTF-8 and UTF-16, the single-byte encodings' included, goes through baskingspot/utf, which on a generic build picks its AVX-512 kernels at run time, so those keep their speed. The single-byte loops lose the most, in their own table lookups: at baseline, without SSSE3's byte shuffle, Latin text with the odd accented letter decodes to UTF-8 at 0.72 to 1.00x encoding_rs's speed at 64 KiB in macintosh, windows-1252, and ISO-8859-3, -14, and -15. Built for x86-64-v3, no single-byte decode row of 64 KiB is below encoding_rs.
+(UTF-8 to UTF-8 is left out. The three builds were timed in one run of their own, in November, so the host columns differ from the tables above.) Every conversion between UTF-8 and UTF-16, the single-byte encodings' included, goes through baskingspot/utf, which on a generic build picks its AVX-512 kernels at run time, so those keep their speed. The single-byte loops lose the most, in their own table lookups: at baseline, without SSSE3's byte shuffle, Latin text with the odd accented letter decodes to UTF-8 at 0.72 to 1.00x encoding_rs's speed at 64 KiB in macintosh, windows-1252, and ISO-8859-3, -14, and -15. Built for x86-64-v3, no single-byte decode row of 64 KiB is below encoding_rs.
 
 ### Size
 
-Every encoding's tables take 307,099 bytes in a program that links them all, against encoding_rs's 124,497: 2.5 times as much. Nearly all of it is the Chinese, Japanese, and Korean indexes. Their decode tables are flat or paged arrays, faster to read than encoding_rs's compressed ranges, and their encode tables are a ranked bitmap per block of code points, where encoding_rs searches its decode tables; that is where encoding 3.5 to 54 times as fast comes from. A program that never encodes links no encode table.
+Every encoding's tables take 307,099 bytes in a program that links them all, against encoding_rs's 124,497: 2.5 times as much. Nearly all of it is the Chinese, Japanese, and Korean indexes. Their decode tables are flat or paged arrays, faster to read than encoding_rs's compressed ranges, and their encode tables are a ranked bitmap per block of code points, where encoding_rs searches its decode tables; that is where encoding 3.5 to 37 times as fast comes from. A program that never encodes links no encode table.
 
 What a small program that converts stdin links, in ReleaseSmall, net of one that only copies stdin to stdout, in bytes of `.rodata` + `.text`:
 
