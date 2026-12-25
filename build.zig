@@ -6,15 +6,27 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    // The one exported module. Everything below is a developer step, so a
-    // consumer's fetch graph stops at this module and utf.
+    // Every option is declared before the early return for a package not
+    // fetched yet, or that first pass rejects it.
+    //
     // utf's run-time choice of x86-64 SIMD kernels; unset, utf's default:
     // on for a generic x86-64 CPU, off for a native or named one.
     const dispatch = b.option(bool, "dispatch", "Pick utf's x86-64 SIMD kernels at run time (default: utf's)");
     // Zig 0.17 dropped Build.Graph.random_seed, so the randomized checks get
-    // a fixed seed, reproducibly, unless -Dseed names another. Registered
-    // before the lazy-dependency return so the first configure pass knows it.
+    // a fixed seed, reproducibly, unless -Dseed names another.
     const seed = b.fmt("--seed=0x{x}", .{b.option(u32, "seed", "The randomized checks' seed") orelse 0x5eed});
+    // The backend that compiles the tests. single_byte.zig's byte shuffles
+    // need LLVM, which is not Zig's default for x86-64 in Debug.
+    const llvm = b.option(bool, "llvm", "Compile the tests with LLVM (default: Zig's choice for the target)");
+    // Another set of detection tables, for `just detect-variants`.
+    const variant_tables = b.option(
+        []const u8,
+        "detect-tables",
+        "Tables for the detection scoring harness (default: src/detect/tables.zig)",
+    );
+
+    // The one exported module. Everything below is a developer step, so a
+    // consumer's fetch graph stops at this module and utf.
     const utf_dep = b.dependency("utf", .{ .target = target, .optimize = optimize, .dispatch = dispatch });
     const utf = utf_dep.module("utf");
     const mod = b.addModule("encoding", .{
@@ -34,9 +46,6 @@ pub fn build(b: *std.Build) void {
         .path = testingx_dep.path("src/runner.zig"),
         .mode = .simple,
     };
-    // The backend that compiles the tests. single_byte.zig's byte shuffles
-    // need LLVM, which is not Zig's default for x86-64 in Debug.
-    const llvm = b.option(bool, "llvm", "Compile the tests with LLVM (default: Zig's choice for the target)");
     const vendor: std.Build.Module.Import = .{
         .name = "vendor",
         .module = b.createModule(.{ .root_source_file = b.path("vendor/embed.zig") }),
@@ -165,11 +174,6 @@ pub fn build(b: *std.Build) void {
     // Detection's scoring harness (test/detect/score.zig), for `just
     // detect-score`, with the committed tables or, with -Ddetect-tables, a
     // variant's.
-    const variant_tables = b.option(
-        []const u8,
-        "detect-tables",
-        "Tables for the detection scoring harness (default: src/detect/tables.zig)",
-    );
     const score_mod = b.createModule(.{
         .root_source_file = b.path("test/detect/score.zig"),
         .target = target,
