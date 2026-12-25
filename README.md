@@ -226,15 +226,15 @@ What a small program that converts stdin links, in ReleaseSmall, net of one that
 
 | Program                          | x86-64 with AVX-512 |        x86-64-v3 | x86-64-v3, no dispatch |  x86-64 baseline | baseline, no dispatch |          aarch64 |
 | -------------------------------- | ------------------: | ---------------: | ---------------------: | ---------------: | --------------------: | ---------------: |
-| `Decoder`, any encoding by label |    185,626 + 35,525 | 228,149 + 50,740 |       221,334 + 36,242 | 242,191 + 74,643 |      184,384 + 32,917 | 220,704 + 34,624 |
-| `Encoder`, any encoding by label |    167,160 + 18,744 | 175,800 + 27,558 |       170,028 + 20,494 | 176,636 + 43,227 |      166,016 + 22,050 | 169,760 + 21,528 |
-| `DecoderFor(&.{.windows_1252})`  |         369 + 2,688 |   13,306 + 7,771 |          9,448 + 4,118 |  13,542 + 12,938 |           544 + 5,974 |    9,296 + 3,744 |
-| `EncoderFor(&.{.windows_1252})`  |         999 + 5,307 |   9,040 + 10,746 |          4,488 + 5,817 |   9,764 + 18,215 |           528 + 8,475 |    4,416 + 6,720 |
-| `DecoderFor(&.{.shift_jis})`     |      16,530 + 3,298 |   16,552 + 3,304 |         16,552 + 3,304 |   16,528 + 3,255 |        16,528 + 3,255 |   16,528 + 3,308 |
-| `DecoderFor(&.{.gb18030})`       |      48,762 + 4,892 |   48,784 + 4,900 |         48,784 + 4,900 |   48,752 + 4,823 |        48,752 + 4,823 |   48,768 + 4,832 |
-| `DecoderFor(&.{.euc_kr})`        |      47,562 + 2,659 |   47,560 + 2,666 |         47,560 + 2,666 |   47,552 + 2,645 |        47,552 + 2,645 |   47,552 + 2,920 |
+| `Decoder`, any encoding by label |    185,691 + 32,143 | 228,342 + 52,809 |       221,501 + 38,469 | 242,408 + 78,577 |      184,416 + 30,934 | 220,752 + 33,724 |
+| `Encoder`, any encoding by label |    167,053 + 18,497 | 175,754 + 28,844 |       170,057 + 21,741 | 176,672 + 46,521 |      166,032 + 22,468 | 169,776 + 23,048 |
+| `DecoderFor(&.{.windows_1252})`  |         276 + 1,534 |   13,157 + 8,786 |          9,296 + 5,122 |  13,549 + 13,151 |           480 + 6,357 |    9,168 + 3,436 |
+| `EncoderFor(&.{.windows_1252})`  |         952 + 5,093 |   8,961 + 11,767 |          4,480 + 6,858 |   9,648 + 20,456 |           512 + 8,588 |    4,416 + 6,988 |
+| `DecoderFor(&.{.shift_jis})`     |      16,626 + 2,559 |   16,618 + 2,564 |         16,618 + 2,564 |   16,592 + 2,484 |        16,592 + 2,484 |   16,592 + 2,580 |
+| `DecoderFor(&.{.gb18030})`       |      48,850 + 3,550 |   48,842 + 3,554 |         48,842 + 3,554 |   48,832 + 3,477 |        48,832 + 3,477 |   48,800 + 3,460 |
+| `DecoderFor(&.{.euc_kr})`        |      47,636 + 2,471 |   47,634 + 2,479 |         47,634 + 2,479 |   47,616 + 2,415 |        47,616 + 2,415 |   47,616 + 2,476 |
 
-Every conversion between UTF-8 and UTF-16, the single-byte encodings' included, is baskingspot/utf's. Built for a generic x86-64 CPU, an x86-64 level or the baseline, utf picks its SIMD kernels at run time and links them for every level above the target's: that is most of what the x86-64-v3 and baseline columns add over the native one. Build with `.dispatch = false` (`b.dependency("encoding", .{ .dispatch = false })`, or `-Ddispatch=false`) to link only the target's own kernels: a one-encoding windows-1252 decoder is then 6 to 14 KB instead of 21 to 26 KB, but a baseline binary runs SSE2 code on every CPU. A native or named CPU never dispatches. encoding_rs has no build for fewer encodings: a program that uses it links all of its tables.
+Every conversion between UTF-8 and UTF-16, the single-byte encodings' included, is baskingspot/utf's. Built for a generic x86-64 CPU, an x86-64 level or the baseline, utf picks its SIMD kernels at run time and links them for every level above the target's: that is most of what the x86-64-v3 and baseline columns add over the native one. Build with `.dispatch = false` (`b.dependency("encoding", .{ .dispatch = false })`, or `-Ddispatch=false`) to link only the target's own kernels: a one-encoding windows-1252 decoder is then 7 to 14 KB instead of 22 to 27 KB, but a baseline binary runs SSE2 code on every CPU. A native or named CPU never dispatches. encoding_rs has no build for fewer encodings: a program that uses it links all of its tables.
 
 ### Detection
 
@@ -242,11 +242,11 @@ Against chardetng 0.1.17, Firefox's detector, and uchardet 0.0.8, on 60,810 wind
 
 | Detector     | 16 bytes | 32 bytes | 64 bytes | 128 bytes | whole articles |  Tables | Speed, whole articles | A 32-byte call |
 | ------------ | -------: | -------: | -------: | --------: | -------------: | ------: | --------------------: | -------------: |
-| this package |    92.0% |    95.3% |    97.4% |     98.7% |          99.7% | 32.3 KB |             61.5 MB/s |         5.6 µs |
-| chardetng    |    88.9% |    93.0% |    94.2% |     95.9% |          98.6% | 29.3 KB |              9.9 MB/s |         6.6 µs |
-| uchardet     |    81.1% |    91.4% |    93.6% |     94.2% |          92.5% |  136 KB |              5.1 MB/s |        11.1 µs |
+| this package |    92.3% |    95.4% |    97.5% |     98.7% |          99.7% | 32.3 KB |             70.4 MB/s |         4.8 µs |
+| chardetng    |    88.9% |    93.0% |    94.2% |     95.9% |          98.6% | 29.3 KB |              9.6 MB/s |         7.0 µs |
+| uchardet     |    81.0% |    91.4% |    93.6% |     94.2% |          92.5% |  136 KB |              4.8 MB/s |        11.4 µs |
 
-Half of each encoding's articles are guessed right, and stay right, from the first 16 bytes. chardetng is still ahead on short windows-1252 (96% to 91% at 16 bytes), on short Central European text (windows-1250 and ISO-8859-2: about 89% to 75% at 16 bytes, level from 256), on ISO-8859-4 at 16 bytes (67% to 59%), and on long Greek in ISO-8859-7, which this package reads as windows-1253 (100% to 95% on whole articles; the two differ in a few letters such as Ά). Elsewhere it is ahead or level, but for a point in a few cells, and furthest ahead on the Baltic encodings, Turkish, Hebrew, and Arabic. The test text is encyclopedic prose; real pages add markup, which reads as ASCII to every candidate alike.
+Half of each encoding's articles are guessed right, and stay right, from the first 16 bytes. chardetng is still ahead on short windows-1252 (96% to 94% at 16 bytes), on short Central European text (windows-1250 and ISO-8859-2: about 90% to 76% at 16 bytes, level from 256), on ISO-8859-4 at 16 bytes (67% to 59%), and on long Greek in ISO-8859-7, which this package reads as windows-1253 (100% to 95% on whole articles; the two differ in a few letters such as Ά). Elsewhere it is ahead or level, but for a point in a few cells, and furthest ahead on the Baltic encodings, Turkish, Hebrew, and Arabic. The test text is encyclopedic prose; real pages add markup, which reads as ASCII to every candidate alike.
 
 ### Not measured
 
