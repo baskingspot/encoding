@@ -103,7 +103,8 @@ pub const Encoding = enum(u8) {
     /// to see a UTF-8 mark.
     pub fn forBom(bytes: []const u8) ?Bom {
         for (boms) |m| {
-            if (std.mem.startsWith(u8, bytes, m.bytes)) return .{ .encoding = m.encoding, .len = @intCast(m.bytes.len) };
+            if (!std.mem.startsWith(u8, bytes, m.bytes)) continue;
+            return .{ .encoding = m.encoding, .len = @intCast(m.bytes.len) };
         }
         return null;
     }

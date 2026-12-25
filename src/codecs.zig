@@ -62,7 +62,8 @@ pub const family_of: [encoding_count]Family = blk: {
     }
     var all: [encoding_count]Family = undefined;
     for (&all, t, 0..) |*family, f, i| {
-        family.* = f orelse @compileError("no family decodes " ++ @tagName(@as(Encoding, @fromBackingInt(@intCast(i)))));
+        const e: Encoding = @fromBackingInt(@intCast(i));
+        family.* = f orelse @compileError("no family decodes " ++ @tagName(e));
     }
     break :blk all;
 };

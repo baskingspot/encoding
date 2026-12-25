@@ -380,7 +380,8 @@ fn checkFailingOutput(arena: std.mem.Allocator, rng: std.Random, enc: Encoding, 
         }
         w.writeAll(piece) catch |e| break e;
     } else ew.end();
-    if (!std.mem.startsWith(u8, all, fixed.buffered())) return fail("{s}: the output is not the start of it", .{enc.name()});
+    if (!std.mem.startsWith(u8, all, fixed.buffered()))
+        return fail("{s}: the output is not the start of it", .{enc.name()});
     if (len == all.len) {
         result catch return fail("{s}: failed with room for all {d} bytes", .{ enc.name(), len });
     } else if (result != error.WriteFailed) return fail("{s}: {d} bytes fit in {d}", .{ enc.name(), all.len, len });

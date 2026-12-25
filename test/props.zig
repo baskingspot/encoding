@@ -12,6 +12,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const testing = std.testing;
+const builtin = @import("builtin");
 
 const encoding = @import("encoding");
 const Decoder = encoding.Decoder;
@@ -68,7 +69,7 @@ pub fn Converted(comptime Out: type) type {
     return struct { units: []const Out, errors: []const Mark };
 }
 
-/// Runs `src` through `coder`, a `Decoder` writing `Out` or an `Encoder`
+/// Runs `src` through `coder`, a decoder writing `Out` or an encoder
 /// reading `In`, in `calls`, going on after each error. An error's `in` is
 /// never before its call's input: what earlier calls read stays read. So
 /// with `want`, each error's offset must be the one there, or its call's
@@ -83,7 +84,7 @@ pub fn convert(
     calls: Calls,
     want: ?Converted(Out),
 ) Error!Converted(Out) {
-    const decoding = @TypeOf(coder.*) == Decoder;
+    const decoding = @hasDecl(@TypeOf(coder.*), "decodeToUtf8");
     const name = coder.encoding.name();
     const min_room: usize = if (!decoding) encoding.max_ncr_len else 4 / @sizeOf(Out);
     var units: std.ArrayList(Out) = .empty;
@@ -289,6 +290,24 @@ fn scalarsOf(
     return .{ cps.items, ends.items };
 }
 
+/// The reference's output for `src`, which it reads as `scalarsOf` does.
+fn wantEncoded(
+    comptime Unit: type,
+    arena: Allocator,
+    ref: *const Reference,
+    enc: Encoding,
+    mode: Encoder.Mode,
+    src: []const Unit,
+) !Converted(u8) {
+    const cps, const ends = try scalarsOf(Unit, arena, ref, src);
+    var bytes: std.ArrayList(u8) = .empty;
+    var unmappable: std.ArrayList(reference.Unmappable) = .empty;
+    try ref.encode(arena, enc, cps, if (mode == .html) .html else .fatal, &bytes, &unmappable);
+    const errors = try arena.alloc(Mark, unmappable.items.len);
+    for (errors, unmappable.items) |*e, u| e.* = .{ .in = ends[u.read - 1], .out = u.written, .cp = u.cp };
+    return .{ .units = bytes.items, .errors = errors };
+}
+
 /// `enc`'s encoder on `src`, in both modes.
 fn checkEncoder(
     comptime Unit: type,
@@ -301,14 +320,8 @@ fn checkEncoder(
 ) Error!void {
     var prng: std.Random.DefaultPrng = .init(seed orelse 0);
     const rng = prng.random();
-    const cps, const ends = try scalarsOf(Unit, arena, ref, src);
     for ([_]Encoder.Mode{ .html, .fatal }) |mode| {
-        var bytes: std.ArrayList(u8) = .empty;
-        var unmappable: std.ArrayList(reference.Unmappable) = .empty;
-        try ref.encode(arena, enc, cps, if (mode == .html) .html else .fatal, &bytes, &unmappable);
-        const errors = try arena.alloc(Mark, unmappable.items.len);
-        for (errors, unmappable.items) |*e, u| e.* = .{ .in = ends[u.read - 1], .out = u.written, .cp = u.cp };
-        const want: Converted(u8) = .{ .units = bytes.items, .errors = errors };
+        const want = try wantEncoded(Unit, arena, ref, enc, mode, src);
         const init: Encoder = .init(enc, .{ .mode = mode });
         try check(Unit, u8, arena, init, src, .{}, want);
         if (seed == null) continue;
@@ -504,7 +517,7 @@ pub const Fixture = struct {
 /// Big-endian runs are under qemu, hundreds of times slower. They look for
 /// mistakes in byte order, which a few inputs through every loop show; what
 /// goes through every character or sequence is left to the others.
-const big_endian = @import("builtin").target.cpu.arch.endian() == .big;
+const big_endian = builtin.target.cpu.arch.endian() == .big;
 
 /// How many inputs a generated test has for `enc`.
 pub fn rounds(enc: Encoding, multi_byte: usize, single_byte: usize) usize {
@@ -565,6 +578,54 @@ test "encoders on generated input" {
             try shrinking(Unit, src, case, EncoderCase.run);
         }
     };
+}
+
+/// `D`, a decoder for a set with `enc`, on generated input.
+fn checkDecoderOf(comptime D: type, f: *Fixture, enc: Encoding) !void {
+    const rng = f.prng.random();
+    for (std.enums.values(D.Bom)) |bom| for (std.enums.values(D.Mode)) |mode| {
+        if (bom == .sniff and D.Options != Decoder.Options) continue;
+        const arena = f.next();
+        const src = try decoderInput(arena, rng, f.ref, enc, 200);
+        const options: Decoder.Options = .{ .mode = mode, .bom = bom };
+        const init: D = .init(enc, if (D.Options == Decoder.Options) options else .{
+            .mode = mode,
+            .bom = if (bom == .remove) .remove else .keep,
+        });
+        inline for (.{ u8, u16 }) |Unit| {
+            const want = try wantDecoded(Unit, arena, f.ref, enc, options, src);
+            try check(u8, Unit, arena, init, src, .{}, want);
+            for (0..3) |_| try check(u8, Unit, arena, init, src, try .random(arena, rng, src.len), want);
+        }
+    };
+}
+
+/// `E`, an encoder for a set with `enc`, on generated input.
+fn checkEncoderOf(comptime E: type, f: *Fixture, enc: Encoding) !void {
+    const rng = f.prng.random();
+    inline for (.{ u8, u16 }) |Unit| for (std.enums.values(E.Mode)) |mode| {
+        const arena = f.next();
+        const src = try encoderInput(Unit, arena, rng, f.ref, enc, 200);
+        const want = try wantEncoded(Unit, arena, f.ref, enc, mode, src);
+        const init: E = .init(enc, .{ .mode = mode });
+        try check(Unit, u8, arena, init, src, .{}, want);
+        for (0..3) |_| try check(Unit, u8, arena, init, src, try .random(arena, rng, src.len), want);
+    };
+}
+
+test "DecoderFor and EncoderFor one encoding, one that sniffs, and a few" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    inline for (encoding.implemented) |enc| {
+        try checkDecoderOf(encoding.DecoderFor(&.{enc}), &f, enc);
+        try checkDecoderOf(encoding.DecoderFor(&(.{enc} ++ encoding.bom_encodings)), &f, enc);
+        if (enc.outputEncoding() == enc) try checkEncoderOf(encoding.EncoderFor(&.{enc}), &f, enc);
+    }
+    const few = [_]Encoding{ .windows_1252, .iso_8859_15, .shift_jis };
+    for (few) |enc| {
+        try checkDecoderOf(encoding.DecoderFor(&few), &f, enc);
+        try checkEncoderOf(encoding.EncoderFor(&few), &f, enc);
+    }
 }
 
 /// Every byte from 0x80 before every byte, then every run of four of the
