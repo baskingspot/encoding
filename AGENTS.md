@@ -6,7 +6,7 @@ Working notes for AI coding agents in baskingspot/encoding.
 
 Legacy text encodings in Zig, with no C: every encoding in the WHATWG Encoding Standard (Shift_JIS, EUC-JP, ISO-2022-JP, GBK, gb18030, Big5, EUC-KR, the windows-125x and ISO-8859 single-byte families, KOI8, UTF-16), decoded to and encoded from UTF-8 and UTF-16, plus a few IBM code pages and charset detection. Think Rust's encoding_rs, or Go's `golang.org/x/text/encoding`, as a Zig package. It is incubating: unstable, with no promises about its API.
 
-`docs/slop/plan.md` is the scope, the API, the order of work, and the decisions still to measure. Read it before starting.
+`docs/slop/plan.md` is the scope, the API, the decisions with their reasons, and what is still open. Read it before starting.
 
 ## Environment
 
@@ -34,7 +34,7 @@ The standard's indexes and the web-platform-tests encoding tests are vendored un
 
 ## Agent notes
 
-Docs split by reader. `README.md`, `CHANGELOG.md`, and `THIRD_PARTY.md` are for a person deciding whether and how to use the package. Agent material goes in `docs/slop/`: design notes, plans, and measurements in `docs/slop/results/`. `docs/slop/plan.md` is the architecture, the decisions still to measure, and who owns which files; update it when a decision lands. `AGENTS.md` and code comments may link `docs/slop/`; no human document links or names it.
+Docs split by reader. `README.md`, `CHANGELOG.md`, and `THIRD_PARTY.md` are for a person deciding whether and how to use the package. Agent material goes in `docs/slop/`: design notes, plans, and measurements in `docs/slop/results/`. `docs/slop/plan.md` is the architecture, the decisions, and what is still open; update it when one lands. `AGENTS.md` and code comments may link `docs/slop/`; no human document links or names it.
 
 ## Rules
 
