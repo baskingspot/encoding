@@ -60,10 +60,6 @@ export fn name(e: u32) usize {
     return n.len;
 }
 
-export fn isImplemented(e: u32) bool {
-    return @as(Encoding, @fromBackingInt(@intCast(e))).isImplemented();
-}
-
 export fn outputEncoding(e: u32) u32 {
     return @backingInt(@as(Encoding, @fromBackingInt(@intCast(e))).outputEncoding());
 }

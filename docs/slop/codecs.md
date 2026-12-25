@@ -59,8 +59,9 @@ The generated tests and the oracle check all of this on every encoding in
   split of the input into calls, and any output buffer size from one
   character up, gives the same output as one call (`test/props.zig`).
 - **Output space.** A call stops with `output_full` only when the next
-  character does not fit, leaving `read` at its first byte; it never writes
-  part of a character. `maxLen(n)` bounds the output of `n` more bytes in
+  character does not fit, and never writes part of a character. `read` is
+  then at the character's first byte, or, in ISO-2022-JP, after the bytes the
+  decoder holds. `maxLen(n)` bounds the output of `n` more bytes in
   any split, including what the family holds from earlier calls; with that
   much room a call takes all its input.
 - **Untrusted input.** Any bytes: no crash, no out-of-bounds access, no

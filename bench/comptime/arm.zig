@@ -47,7 +47,6 @@ const fns: [ops.len][encoding_count]?Fn = blk: {
     @setEvalBranchQuota(10_000_000);
     var t: [ops.len][encoding_count]?Fn = @splat(@splat(null));
     for (std.enums.values(Encoding)) |e| {
-        if (!e.isImplemented()) continue;
         // `bench-generic` has one function per operation for every
         // encoding, as bench-zig does: with one call site, LLVM inlines
         // the decoder into it, and with one per encoding it does not.
@@ -104,10 +103,9 @@ fn Calls(comptime ce: Encoding) type {
 /// This arm's encoding for a name in bench/encodings.tsv, or why not. An
 /// encoder for an encoding whose output encoding is another (UTF-16 and
 /// replacement encode as UTF-8) is skipped, as in every arm.
-fn coder(name: []const u8, op: usize) error{ NotImplemented, NoEncoder, Unknown }!Encoding {
+fn coder(name: []const u8, op: usize) error{ NoEncoder, Unknown }!Encoding {
     for (std.enums.values(Encoding)) |e| {
         if (!mem.eql(u8, e.name(), name)) continue;
-        if (!e.isImplemented()) return error.NotImplemented;
         if (fns[op][@backingInt(e)] == null) return error.NoEncoder;
         return e;
     }
@@ -116,7 +114,6 @@ fn coder(name: []const u8, op: usize) error{ NotImplemented, NoEncoder, Unknown 
 
 fn why(err: anyerror) []const u8 {
     return switch (err) {
-        error.NotImplemented => "not implemented yet",
         error.NoEncoder => "the standard has no encoder for it",
         else => "no such encoding",
     };

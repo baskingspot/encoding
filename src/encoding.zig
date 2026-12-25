@@ -3,7 +3,6 @@
 
 const std = @import("std");
 
-const codecs = @import("codecs.zig");
 const labels = @import("tables/labels.zig");
 
 /// An encoding: every encoding in the WHATWG Encoding Standard, in the
@@ -92,13 +91,6 @@ pub const Encoding = enum(u8) {
         };
     }
 
-    /// Whether this version of the package implements `e`'s decoder and
-    /// encoder. Every encoding will be; until then `Decoder.init` and
-    /// `Encoder.init` panic on one that is not.
-    pub fn isImplemented(e: Encoding) bool {
-        return codecs.family_of[@backingInt(e)] != null;
-    }
-
     /// A byte order mark and the encoding it names.
     pub const Bom = struct {
         encoding: Encoding,
@@ -110,11 +102,18 @@ pub const Encoding = enum(u8) {
     /// start of `bytes` names, or null. `bytes` needs at least three bytes
     /// to see a UTF-8 mark.
     pub fn forBom(bytes: []const u8) ?Bom {
-        if (std.mem.startsWith(u8, bytes, "\xEF\xBB\xBF")) return .{ .encoding = .utf_8, .len = 3 };
-        if (std.mem.startsWith(u8, bytes, "\xFE\xFF")) return .{ .encoding = .utf_16be, .len = 2 };
-        if (std.mem.startsWith(u8, bytes, "\xFF\xFE")) return .{ .encoding = .utf_16le, .len = 2 };
+        for (boms) |m| {
+            if (std.mem.startsWith(u8, bytes, m.bytes)) return .{ .encoding = m.encoding, .len = @intCast(m.bytes.len) };
+        }
         return null;
     }
+};
+
+/// The byte order marks, and the encoding each names.
+pub const boms = [_]struct { encoding: Encoding, bytes: []const u8 }{
+    .{ .encoding = .utf_8, .bytes = "\xEF\xBB\xBF" },
+    .{ .encoding = .utf_16be, .bytes = "\xFE\xFF" },
+    .{ .encoding = .utf_16le, .bytes = "\xFF\xFE" },
 };
 
 const name_table = blk: {

@@ -68,10 +68,9 @@ fn encodeUtf16(e: Encoding, src: []align(4) const u8, dst: []align(4) u8) usize 
 /// This arm's encoding for a name in bench/encodings.tsv, or why not. An
 /// encoder for an encoding whose output encoding is another (UTF-16 and
 /// replacement encode as UTF-8) is skipped, as in every arm.
-fn coder(name: []const u8, op: usize) error{ NotImplemented, NoEncoder, Unknown }!Encoding {
+fn coder(name: []const u8, op: usize) error{ NoEncoder, Unknown }!Encoding {
     for (std.enums.values(Encoding)) |e| {
         if (!mem.eql(u8, e.name(), name)) continue;
-        if (!e.isImplemented()) return error.NotImplemented;
         if (op >= 2 and e.outputEncoding() != e) return error.NoEncoder;
         return e;
     }
@@ -80,7 +79,6 @@ fn coder(name: []const u8, op: usize) error{ NotImplemented, NoEncoder, Unknown 
 
 fn why(err: anyerror) []const u8 {
     return switch (err) {
-        error.NotImplemented => "not implemented yet",
         error.NoEncoder => "the standard has no encoder for it",
         else => "no such encoding",
     };

@@ -40,7 +40,8 @@ pub const EncodeStatus = codec.EncodeStatus;
 
 /// The longest numeric character reference an encoder in html mode writes
 /// for one character, `&#1114111;`: an output buffer this long always
-/// takes at least one character.
+/// makes progress. (ISO-2022-JP can fill one with an escape first, and
+/// read nothing until the next call.)
 pub const max_ncr_len = codec.max_ncr_len;
 /// The charset detector: feed it bytes, then ask for its guess.
 pub const Detector = detect.Detector;

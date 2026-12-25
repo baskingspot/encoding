@@ -45,8 +45,10 @@ pub const EncodeStatus = enum(u8) {
     /// fit in what is left of `dst`.
     output_full,
     /// Fatal mode only: `unmappable` has no representation in the
-    /// encoding. It is the last character of `src[0..read]`; the encoder
-    /// can go on from there.
+    /// encoding. The character ends at `read` (it may have started, or
+    /// ended in an ill-formed part, in an earlier call), and the encoder
+    /// can go on from there. ISO-2022-JP names U+FFFD for the controls
+    /// SO, SI, and ESC, as the standard has it.
     unmappable,
 };
 

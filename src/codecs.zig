@@ -1,6 +1,6 @@
 //! The registry of codec families. A family is a file that implements the
 //! standard's decoder (and, where the standard has one, encoder) for one
-//! or more encodings: utf8.zig for UTF-8, single_byte.zig for the 28
+//! or more encodings: utf8.zig for UTF-8, single_byte.zig for the 30
 //! single-byte encodings, and so on. `Decoder` and `Encoder`
 //! (src/coder.zig) hold the state of the families their set of encodings
 //! needs, built from this list, and dispatch over them, so adding a family
@@ -38,15 +38,9 @@ pub const families = .{
     .single_byte = @import("single_byte.zig"), // ziglint-ignore: Z028
     .replacement = @import("replacement.zig"), // ziglint-ignore: Z028
     .x_user_defined = @import("x_user_defined.zig"), // ziglint-ignore: Z028
-
-    // Wave 1, Japanese: Shift_JIS, EUC-JP, ISO-2022-JP.
     .japanese = @import("japanese.zig"), // ziglint-ignore: Z028
-
-    // Wave 1, Chinese: GBK and gb18030, Big5.
     .gb18030 = @import("gb18030.zig"), // ziglint-ignore: Z028
     .big5 = @import("big5.zig"), // ziglint-ignore: Z028
-
-    // Wave 1, Korean: EUC-KR.
     .euc_kr = @import("euc_kr.zig"), // ziglint-ignore: Z028
 };
 
@@ -57,9 +51,8 @@ pub const Family = std.meta.FieldEnum(@TypeOf(families));
 
 const encoding_count = @typeInfo(Encoding).@"enum".field_names.len;
 
-/// The family that decodes each encoding, or null for one not implemented
-/// yet.
-pub const family_of: [encoding_count]?Family = blk: {
+/// The family that decodes each encoding.
+pub const family_of: [encoding_count]Family = blk: {
     var t: [encoding_count]?Family = @splat(null);
     for (family_names) |name| {
         for (@field(families, name).encodings) |e| {
@@ -67,20 +60,12 @@ pub const family_of: [encoding_count]?Family = blk: {
             t[@backingInt(e)] = @field(Family, name);
         }
     }
-    break :blk t;
+    var all: [encoding_count]Family = undefined;
+    for (&all, t, 0..) |*family, f, i| {
+        family.* = f orelse @compileError("no family decodes " ++ @tagName(@as(Encoding, @fromBackingInt(@intCast(i)))));
+    }
+    break :blk all;
 };
 
-/// Every encoding this version implements, in `Encoding` order: what the
-/// tests, fuzzers, and harnesses iterate over.
-pub const implemented = blk: {
-    var n: usize = 0;
-    for (family_of) |f| n += @intFromBool(f != null);
-    var list: [n]Encoding = undefined;
-    var i: usize = 0;
-    for (family_of, 0..) |f, e| {
-        if (f == null) continue;
-        list[i] = @fromBackingInt(@intCast(e));
-        i += 1;
-    }
-    break :blk list;
-};
+/// Every encoding, in `Encoding` order.
+pub const implemented: [encoding_count]Encoding = std.enums.values(Encoding)[0..encoding_count].*;

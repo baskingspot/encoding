@@ -61,10 +61,8 @@ const lib = {
     const n = Number(X.name(e));
     return Buffer.from(bytesAt(OUT, n)).toString("latin1");
   },
-  isImplemented: (e) => X.isImplemented(e) !== 0,
   outputEncoding: (e) => X.outputEncoding(e),
   decoderNew(e, fatal, bom) {
-    if (!lib.isImplemented(e)) throw new Error(`${lib.name(e)} is not implemented yet`);
     const h = X.decoderNew(e, fatal ? 1 : 0, bom);
     if (h < 0) throw new Error("decoder pool exhausted");
     open.decoders.add(h);
@@ -92,7 +90,6 @@ const lib = {
     return { text, error: false };
   },
   encoderNew(e, fatal) {
-    if (!lib.isImplemented(e)) throw new Error(`${lib.name(e)} is not implemented yet`);
     const h = X.encoderNew(e, fatal ? 1 : 0);
     if (h < 0) throw new Error("encoder pool exhausted");
     open.encoders.add(h);
@@ -547,9 +544,7 @@ function decodeDocument(res, fallback = "windows-1252") {
     }
     if (e < 0) e = lib.forLabel(/xml/.test(res.type) ? "utf-8" : fallback);
   }
-  // A page in an encoding not implemented yet still loads, its scripts
-  // being ASCII, so that its tests run and fail one by one.
-  const h = lib.decoderNew(lib.isImplemented(e) ? e : lib.forLabel("windows-1252"), false, 0);
+  const h = lib.decoderNew(e, false, 0);
   try {
     const text = lib.decode(h, b, true).text;
     return { text: /html/.test(res.type) ? text.replace(/\r\n?/g, "\n") : text, encoding: e };
@@ -659,7 +654,6 @@ function makeDocument(ctx, file, page) {
         if (doc || !el.src) return doc;
         const res = fetchResource(file, el.src);
         const d = decodeDocument(res, lib.name(page.encoding));
-        if (!lib.isImplemented(d.encoding)) throw new Error(`${lib.name(d.encoding)} is not implemented yet`);
         const nodes = [...d.text.matchAll(/<span\b([^>]*)>([\s\S]*?)<\/span>/g)].map((m) => ({
           dataset: { cp: attr(m[1], "data-cp"), bytes: attr(m[1], "data-bytes") },
           textContent: decodeEntities(m[2]),

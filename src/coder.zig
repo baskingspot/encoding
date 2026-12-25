@@ -38,9 +38,11 @@
 //! takes `OptionsWithoutSniff`, whose `bom` has no `.sniff` and no default.
 
 const std = @import("std");
+const assert = std.debug.assert;
 
 const codec = @import("codec.zig");
 const codecs = @import("codecs.zig");
+const boms = @import("encoding.zig").boms;
 
 pub const Encoding = codec.Encoding;
 /// Every encoding this version implements.
@@ -127,10 +129,6 @@ const family_names = @typeInfo(@TypeOf(codecs.families)).@"struct".field_names;
 fn Families(comptime set: Set, comptime decl: []const u8) type {
     @setEvalBranchQuota(100_000);
     if (set.count() == 0) @compileError("encoding: an empty set of encodings");
-    var it = set.iterator();
-    while (it.next()) |e| {
-        if (!e.isImplemented()) @compileError("encoding: " ++ e.name() ++ " is not implemented yet");
-    }
     var names: [family_names.len][]const u8 = undefined;
     var types: [family_names.len]type = undefined;
     var attrs: [family_names.len]std.lang.Type.Union.FieldAttributes = undefined;
@@ -167,7 +165,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
         };
 
         fn build(comptime e: Encoding) State {
-            const family = @tagName(codecs.family_of[@backingInt(e)].?);
+            const family = @tagName(codecs.family_of[@backingInt(e)]);
             const T = @field(@field(codecs.families, family), decl);
             return if (single) T.init(e) else @unionInit(State, family, T.init(e));
         }
@@ -367,26 +365,15 @@ pub fn Decoder(comptime set: Set) type {
             return max;
         }
 
-        const Verdict = union(enum) { undecided, none, bom: Encoding.Bom };
+        const Verdict = union(enum) { undecided, none, bom: Encoding };
 
         fn verdict(d: *const Self) Verdict {
             const held = d.pending[0..d.pending_len];
-            const marks: []const Encoding.Bom = switch (d.phase) {
-                .sniff => &.{
-                    .{ .encoding = .utf_8, .len = 3 },
-                    .{ .encoding = .utf_16be, .len = 2 },
-                    .{ .encoding = .utf_16le, .len = 2 },
-                },
-                else => switch (d.encoding) {
-                    .utf_8 => &.{.{ .encoding = .utf_8, .len = 3 }},
-                    .utf_16be => &.{.{ .encoding = .utf_16be, .len = 2 }},
-                    else => &.{.{ .encoding = .utf_16le, .len = 2 }},
-                },
-            };
             var undecided = false;
-            for (marks) |m| {
-                const bytes = bomBytes(m.encoding);
-                if (std.mem.startsWith(u8, held, bytes)) return .{ .bom = m };
+            for (boms) |m| {
+                if (d.phase == .remove and m.encoding != d.encoding) continue;
+                const bytes = m.bytes;
+                if (std.mem.startsWith(u8, held, bytes)) return .{ .bom = m.encoding };
                 if (std.mem.startsWith(u8, bytes, held)) undecided = true;
             }
             return if (undecided) .undecided else .none;
@@ -407,12 +394,12 @@ pub fn Decoder(comptime set: Set) type {
                             i += 1;
                         },
                         .bom => |m| {
-                            if (m.encoding != d.encoding) {
+                            if (m != d.encoding) {
                                 // Only `.sniff` switches, and only a set
                                 // that can sniff starts in that phase.
                                 if (!can_sniff) unreachable;
-                                d.encoding = m.encoding;
-                                d.state = F.fresh(m.encoding);
+                                d.encoding = m;
+                                d.state = F.fresh(m);
                             }
                             d.pending_len = 0;
                             d.phase = .decoding;
@@ -426,13 +413,12 @@ pub fn Decoder(comptime set: Set) type {
                 // call are given back; those from earlier calls go to the
                 // decoder first.
                 d.pending_len -= @intCast(i);
-                i = 0;
                 d.phase = .replay;
             }
             var o: usize = 0;
             if (d.pending_len != 0) {
                 const held = d.pending[0..d.pending_len];
-                const r = F.decode(&d.state, Unit, held, dst, last and src.len == 0, d.mode);
+                const r = F.decode(&d.state, Unit, held, dst, false, d.mode);
                 o = r.written;
                 if (r.status != .input_empty) {
                     @memmove(d.pending[0 .. held.len - r.read], held[r.read..]);
@@ -440,23 +426,11 @@ pub fn Decoder(comptime set: Set) type {
                     return .{ .status = r.status, .read = 0, .written = o };
                 }
                 d.pending_len = 0;
-                if (src.len == 0 and last) {
-                    d.phase = .decoding;
-                    return .{ .status = .input_empty, .read = 0, .written = o };
-                }
             }
             d.phase = .decoding;
-            const r = F.decode(&d.state, Unit, src[i..], dst[o..], last, d.mode);
-            return .{ .status = r.status, .read = i + r.read, .written = o + r.written };
+            const r = F.decode(&d.state, Unit, src, dst[o..], last, d.mode);
+            return .{ .status = r.status, .read = r.read, .written = o + r.written };
         }
-    };
-}
-
-fn bomBytes(e: Encoding) []const u8 {
-    return switch (e) {
-        .utf_8 => "\xEF\xBB\xBF",
-        .utf_16be => "\xFE\xFF",
-        else => "\xFF\xFE",
     };
 }
 
@@ -483,7 +457,8 @@ pub fn Encoder(comptime set: Set) type {
         encoding: Encoding,
         mode: Mode,
         /// The start of a character the last call's input cut off: up to
-        /// three UTF-8 bytes, or one leading surrogate in `pending16`.
+        /// three UTF-8 bytes, or one leading surrogate in `pending16`,
+        /// which is 0 while the bytes are UTF-8.
         pending: [3]u8,
         pending16: u16,
         pending_len: u8,
@@ -503,7 +478,9 @@ pub fn Encoder(comptime set: Set) type {
             };
         }
 
-        /// Encodes `src`, UTF-8, into `dst`.
+        /// Encodes `src`, UTF-8, into `dst`. A stream is all UTF-8 or all
+        /// UTF-16: a character this cuts off is not for `encodeFromUtf16`
+        /// to finish, nor the reverse.
         pub fn encodeFromUtf8(e: *Self, src: []const u8, dst: []u8, last: bool) Result {
             return e.encode(u8, src, dst, last);
         }
@@ -532,6 +509,7 @@ pub fn Encoder(comptime set: Set) type {
             if (e.pending_len != 0) {
                 // Finish the held character with units from `src`, then
                 // encode it on its own.
+                assert((Unit == u16) == (e.pending16 != 0));
                 var buf: [4]Unit = undefined;
                 var n: usize = e.pending_len;
                 if (Unit == u8) {
@@ -585,7 +563,8 @@ pub fn Encoder(comptime set: Set) type {
             };
             if (end != src.len) {
                 const tail = src[end..];
-                if (Unit == u8) @memcpy(e.pending[0..tail.len], tail) else e.pending16 = tail[0];
+                if (Unit == u8) @memcpy(e.pending[0..tail.len], tail);
+                e.pending16 = if (Unit == u16) tail[0] else 0;
                 e.pending_len = @intCast(tail.len);
             }
             return .init(.input_empty, src.len, o + r.written);
