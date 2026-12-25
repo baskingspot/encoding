@@ -7,7 +7,7 @@ from a label at run time, and become the same type over every encoding.
 They are `src/coder.zig`. This file is the design as it was measured, on a
 prototype since deleted; "Decisions" at the end says what landed.
 Measurements: `docs/slop/results/comptime-20261102.md`. The link-size
-programs and bench arms are in `bench/comptime/`.
+programs are in `bench/comptime/`.
 
 ## The problem
 

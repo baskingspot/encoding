@@ -15,8 +15,8 @@
 //!
 //! Each call makes a `Decoder` (`.bom = .keep`, the encoding's own decoder)
 //! or an `Encoder` and converts the whole input with `last` set, replacing
-//! errors, as encoding_rs's arm does. An encoding this version does not
-//! implement yet is a `# SKIP` line.
+//! errors, as encoding_rs's arm does. An encoding the standard has no
+//! encoder for is a `# SKIP` line.
 
 const std = @import("std");
 const Io = std.Io;
@@ -313,15 +313,13 @@ pub fn main(init: std.process.Init) !u8 {
     }
     var wanted: [ops.len]bool = @splat(args.len == 2);
     for (args[2..]) |arg| {
-        for (ops, 0..) |o, i| {
-            if (mem.eql(u8, o.arg, arg)) wanted[i] = true;
-        } else {}
-        if (!for (ops) |o| {
-            if (mem.eql(u8, o.arg, arg)) break true;
-        } else false) {
+        const op = for (ops, 0..) |o, i| {
+            if (mem.eql(u8, o.arg, arg)) break i;
+        } else {
             std.debug.print("bench-zig: unknown operation {s}\n", .{arg});
             return 2;
-        }
+        };
+        wanted[op] = true;
     }
     for (try encodings(io, gpa)) |name| {
         var ins: ?[]Input = null;

@@ -1,10 +1,8 @@
-//! The compile-time decoder prototype's own build (docs/slop/comptime.md),
-//! until the package's build.zig takes its files:
+//! The link-size programs' build (bench/README.md). Run from this directory:
 //!
-//!     zig build sizes -Doptimize=M    the link-size programs, into zig-out/bin/size-*
-//!     zig build arms                  bench-comptime and bench-generic, for bench-compare
+//!     zig build sizes -Doptimize=M    size-* into zig-out/bin
 //!
-//! Run from this directory. The package comes from this checkout.
+//! The package comes from this checkout.
 
 const std = @import("std");
 
@@ -30,35 +28,7 @@ pub fn build(b: *std.Build) void {
         const exe = b.addExecutable(.{ .name = b.fmt("size-{t}", .{v}), .root_module = mod });
         sizes.dependOn(&b.addInstallArtifact(exe, .{}).step);
     }
-
-    // The bench-compare arms: bench/zig/arm.zig's protocol over the
-    // prototype's types. ReleaseFast for the host, as bench-zig is.
-    const arms = b.step("arms", "Build bench-comptime and bench-generic");
-    const testingx = b.dependency("testingx", .{ .target = target }).module("testingx");
-    for (std.enums.values(Kind)) |kind| {
-        const opts = b.addOptions();
-        opts.addOption(Kind, "kind", kind);
-        const mod = b.createModule(.{
-            .root_source_file = b.path("arm.zig"),
-            .target = target,
-            .optimize = .fast,
-            .imports = &.{
-                .{ .name = "encoding", .module = package(b, target, .fast, null) },
-                .{ .name = "testingx", .module = testingx },
-            },
-        });
-        mod.addOptions("options", opts);
-        const name = switch (kind) {
-            .comptime_set => "comptime",
-            .generic => "generic",
-        };
-        const exe = b.addExecutable(.{ .name = b.fmt("bench-{s}", .{name}), .root_module = mod });
-        arms.dependOn(&b.addInstallArtifact(exe, .{}).step);
-    }
 }
-
-/// What an arm times (arm.zig).
-pub const Kind = enum { comptime_set, generic };
 
 pub const Variant = enum {
     /// Copies stdin to stdout: the baseline.
@@ -66,9 +36,6 @@ pub const Variant = enum {
     /// Looks up the label in argv[1] and writes the encoding's name: the
     /// label table, which the `_label` variants link besides a codec.
     label,
-    /// `Decoder.init(.windows_1252, .{})`, comptime-known, as
-    /// link-size-20261102.md measured.
-    rt_1252,
     /// `Decoder` for the label in argv[1].
     rt_label,
     /// `Encoder` for the label in argv[1].
@@ -89,12 +56,6 @@ pub const Variant = enum {
     ct_utf8_1252,
     /// `DecoderFor(&no_cjk)` for the label in argv[1].
     ct_nocjk_label,
-    /// `DecoderFor(&implemented)` for the label in argv[1]: the runtime
-    /// type, built from the generic.
-    ct_all_label,
-    /// `ct_all_label` and `ct_1252` in one program: whether the two share
-    /// the single-byte family's code.
-    both,
     /// `EncoderFor(&.{.windows_1252})`.
     ct_enc_1252,
     /// `EncoderFor(&.{.shift_jis})`.

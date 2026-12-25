@@ -6,16 +6,10 @@
     .dependencies = .{
         // The package, from this checkout.
         .encoding = .{ .path = "../.." },
-        // The arms' benchmark loop; the release bench/build.zig.zon pins.
-        .testingx = .{
-            .url = "https://baskingspot.dev/testingx/v0.6.0.tar.gz",
-            .hash = "testingx-0.6.0-ib95-yaGAwC1_nvSTOk8ktbCgVfBtDAVTCjNKgXRxBeo",
-        },
     },
     .paths = .{
         "build.zig",
         "build.zig.zon",
-        "arm.zig",
         "size.zig",
     },
 }

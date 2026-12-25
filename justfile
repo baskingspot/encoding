@@ -2,7 +2,7 @@
 # AGENTS.md holds the working conventions.
 
 markdown := "README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md docs/slop bench/README.md test/detect/README.md .github"
-zig_dirs := "src gen test bench/zig build.zig build.zig.zon bench/build.zig bench/build.zig.zon bench/io/build.zig bench/io/build.zig.zon bench/io/main.zig bench/io/size.zig bench/comptime"
+zig_dirs := "src gen test bench/zig build.zig build.zig.zon bench/build.zig bench/build.zig.zon bench/io/build.zig bench/io/build.zig.zon bench/io/main.zig bench/io/size.zig bench/comptime/build.zig bench/comptime/build.zig.zon bench/comptime/size.zig"
 
 [private]
 default:
@@ -469,16 +469,4 @@ bench-io ROUNDS="12" CPU="3":
 [doc("The .rodata and .text each way of calling the conversions and adapters links, in ReleaseSmall and ReleaseFast, net of a program that copies stdin to stdout (bench/io/size.zig)")]
 [group("bench")]
 bench-io-sizes:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd bench/io
-    for mode in ReleaseSmall ReleaseFast; do
-        zig build sizes -Doptimize="$mode" -p "zig-out/$mode"
-        echo "== $mode"
-        printf '%-18s %9s %9s %9s %9s\n' program rodata text +rodata +text
-        read -r r0 t0 < <(size -A "zig-out/$mode/bin/size-none" | awk '$1==".rodata"{r=$2} $1==".text"{t=$2} END{print r, t}')
-        for f in "zig-out/$mode"/bin/size-*; do
-            read -r r t < <(size -A "$f" | awk '$1==".rodata"{r=$2} $1==".text"{t=$2} END{print r, t}')
-            printf '%-18s %9d %9d %9d %9d\n' "${f##*/size-}" "$r" "$t" $((r - r0)) $((t - t0))
-        done
-    done
+    bench/sizes.sh io

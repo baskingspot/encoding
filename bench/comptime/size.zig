@@ -1,4 +1,4 @@
-//! The link-size programs (docs/slop/results/comptime-20261102.md): each
+//! The link-size programs (bench/README.md): each
 //! reads stdin, decodes or encodes it with one variant of the API, and
 //! writes stdout, so that `size -A` of each shows what that variant links.
 //! `none` copies stdin to stdout, the baseline the others are net of.
@@ -23,7 +23,6 @@ pub fn main(init: std.process.Init) !void {
     try switch (variant) {
         .none => copy(r, w),
         .label => named(try forLabel(label), r, w),
-        .rt_1252 => run(enc.Decoder.init(.windows_1252, .{}), r, w),
         .rt_label => run(enc.Decoder.init(try forLabel(label), .{}), r, w),
         .rt_enc_label => run(enc.Encoder.init(try forLabel(label), .{}), r, w),
         .ct_1252 => run(enc.DecoderFor(&.{.windows_1252}).init(.windows_1252, .{ .bom = .remove }), r, w),
@@ -33,9 +32,7 @@ pub fn main(init: std.process.Init) !void {
         .ct_euc_kr => run(enc.DecoderFor(&.{.euc_kr}).init(.euc_kr, .{ .bom = .remove }), r, w),
         .ct_utf8_1252 => run(Utf8Or1252.init(try forLabel(label), .{ .bom = .remove }), r, w),
         .ct_nocjk_label => run(enc.DecoderFor(&no_cjk).init(try forLabel(label), .{}), r, w),
-        .ct_all_label => run(enc.DecoderFor(&enc.implemented).init(try forLabel(label), .{}), r, w),
         .ct_enc_1252 => run(enc.EncoderFor(&.{.windows_1252}).init(.windows_1252, .{}), r, w),
-        .both => both(label, r, w),
         .ct_enc_sjis => run(enc.EncoderFor(&.{.shift_jis}).init(.shift_jis, .{}), r, w),
     };
     try stdout.interface.flush();
@@ -47,15 +44,6 @@ const Utf8Or1252 = enc.DecoderFor(&.{ .utf_8, .windows_1252 });
 
 fn forLabel(label: []const u8) !enc.Encoding {
     return enc.Encoding.forLabel(label) orelse error.UnknownLabel;
-}
-
-/// `ct_1252` on the label, then `ct_all_label` on stdin.
-fn both(label: []const u8, r: *std.Io.Reader, w: *std.Io.Writer) !void {
-    var d = enc.DecoderFor(&.{.windows_1252}).init(.windows_1252, .{ .bom = .remove });
-    var buf: [64]u8 = undefined;
-    const res = d.decodeToUtf8(label[0..@min(label.len, 16)], &buf, true);
-    try w.writeAll(buf[0..res.written]);
-    try run(enc.DecoderFor(&enc.implemented).init(try forLabel(label), .{}), r, w);
 }
 
 fn named(e: enc.Encoding, r: *std.Io.Reader, w: *std.Io.Writer) !void {

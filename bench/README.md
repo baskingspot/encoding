@@ -154,14 +154,15 @@ single-byte tables and gb18030's ranges the same way; then the size of
 encoding_rs's own tables, its `encoding_rs::data` symbols; then each
 binary's `.rodata` and `.text`. Both arms link every encoding.
 
-`bench/comptime/sizes.sh` builds the link-size programs in
+`bench/sizes.sh comptime` builds the link-size programs in
 `bench/comptime/size.zig`, each a small program that decodes or encodes
 stdin with one way of using the API (`Decoder` on a label, a
 `DecoderFor` of one encoding, an `Encoder`, ...), in ReleaseSmall and
-ReleaseFast for the host CPU, and prints each program's `.rodata` and
-`.text` net of one that only copies stdin. Pass `-Dcpu` or `-Dtarget` to
-`zig build sizes` in that directory for another target: the size of a
-single-byte decoder or encoder depends on it, since it links utf's UTF-8
-and UTF-16 transcoders, whose kernels for targets without AVX-512 carry
-lookup tables, and for an x86-64 CPU below AVX-512 utf's run-time dispatch
-over the kernels above it.
+ReleaseFast, and prints each program's `.rodata` and `.text` net of one
+that only copies stdin. It builds for the host CPU; `-Dcpu`, `-Dtarget`, and
+`-Ddispatch=false` after `comptime` pick another build, such as
+`bench/sizes.sh comptime -Dcpu=baseline`. The size of a single-byte decoder
+or encoder depends on it, since it links utf's converters, whose kernels for
+targets without AVX-512 carry lookup tables, and for a generic x86-64 CPU
+utf's run-time dispatch over the kernels above it. `just bench-io-sizes` is
+the same for the one-call conversions and stream adapters.
