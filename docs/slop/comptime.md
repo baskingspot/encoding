@@ -4,10 +4,10 @@ A decoder and encoder specialized at compile time to one encoding, or to a
 chosen set, so that a program links only those encodings' code and tables.
 The runtime `Decoder` and `Encoder` stay for callers that pick the encoding
 from a label at run time, and become the same type over every encoding.
-Measurements: `docs/slop/results/comptime-20261102.md`. Prototype:
-`src/specialized.zig`, tested by `src/specialized_test.zig`, with the
-experiment for "no new type" in `src/inline_init.zig`. Its build,
-link-size programs, and bench arms are in `bench/comptime/`.
+They are `src/coder.zig`. This file is the design as it was measured, on a
+prototype since deleted; "Decisions" at the end says what landed.
+Measurements: `docs/slop/results/comptime-20261102.md`. The link-size
+programs and bench arms are in `bench/comptime/`.
 
 ## The problem
 
