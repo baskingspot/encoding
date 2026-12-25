@@ -34,6 +34,7 @@ All notable changes to encoding are recorded here. The format follows
 
 - Single-byte decoding (windows-125x, ISO-8859, KOI8, IBM866, macintosh, ...) is faster on x86-64 without AVX-512 and on aarch64: blocks of 16 bytes are looked up with `pshufb` (SSSE3, AVX2) or NEON `tbl`, chosen at compile time from the target CPU. Single-byte encoding is faster on every target.
 - Requires baskingspot/utf v0.2.5. The single-byte encodings and x-user-defined convert to and from UTF-8 with utf's converters, so a generic x86-64 build runs them with the CPU's best kernels too: on an AVX-512 CPU, a baseline build decodes single-byte text to UTF-8 about 1.5 times as fast as with the converters it had.
+- `Encoder`: the max lengths for ISO-2022-JP are 27% smaller in html mode and 25% smaller from UTF-8 in fatal mode.
 
 ### Fixed
 

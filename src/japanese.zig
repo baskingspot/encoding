@@ -602,14 +602,18 @@ pub const Encoder = struct {
     pub fn maxLen(e: *const Encoder, comptime Unit: type, n: usize, mode: codec.EncoderMode) ?usize {
         // In html mode one unit can be an ill-formed byte or a lone
         // surrogate, U+FFFD, which none of the three has: `&#65533;`.
-        // ISO-2022-JP can write a three-byte escape before any character
-        // and one to end the stream.
         if (e.kind != .iso_2022_jp) {
             if (mode == .html) return codec.mulAdd(n, 8, 0);
             return codec.mulAdd(n, if (Unit == u16) 2 else 1, 0);
         }
-        if (mode == .html) return codec.mulAdd(n, 3 + 8, 3);
-        return codec.mulAdd(n, if (Unit == u16) 3 + 2 else 3 + 1, 3);
+        // An escape to ASCII follows one out of it, which came with a
+        // character: count both there, and three bytes for a state other
+        // than ASCII to start in. In html mode a UTF-16 unit is then a
+        // character of two bytes and both escapes, or a reference. In fatal
+        // mode, three UTF-8 bytes are that character, and U+00A5, two, takes
+        // one byte and both escapes only with an ASCII byte after it.
+        if (mode == .html) return codec.mulAdd(n, 8, 3);
+        return codec.mulAdd(n, if (Unit == u16) 3 + 2 else 3, 3);
     }
 
     fn encodeIso(
