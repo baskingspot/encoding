@@ -10,8 +10,8 @@
 // iframes whose documents are decoded by the package, forms whose
 // submission and links whose URL queries are encoded by it in the page's
 // encoding, as a browser does. test/wpt/expectations.txt lists the tests
-// that cannot pass yet, and why; a failure it does not list fails the run,
-// and with --strict so does a listed test that passes.
+// that cannot run here or cannot pass, and why; a failure it does not list
+// fails the run, and with --strict so does a listed test that passes.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -370,19 +370,12 @@ const expectations = fs
     const [spec, why = ""] = line.split(" -- ");
     const [kind, rest] = [spec.slice(0, 4), spec.slice(5).trim()];
     const [glob, subtest] = rest.split(" :: ").map((x) => x.trim());
-    const match = !subtest
-      ? () => true
-      : subtest.startsWith("/") && subtest.endsWith("/")
-        ? (name, message) => new RegExp(subtest.slice(1, -1)).test(`${name}\n${message}`)
-        : (name) => name.includes(subtest);
-    return { kind, glob, file: globToRegExp(glob), subtest, match, why: why.trim(), used: 0 };
+    return { kind, glob, file: globToRegExp(glob), subtest, why: why.trim(), used: 0 };
   });
 
 const skipOf = (file) => expectations.find((e) => e.kind === "SKIP" && e.file.test(file));
-// The FAIL line for a failure: its subtest is a name substring, or a
-// /regular expression/ tested on the name and the message.
-const failOf = (file, name, message = "") =>
-  expectations.find((e) => e.kind === "FAIL" && e.file.test(file) && e.match(name, message ?? ""));
+const failOf = (file, name) =>
+  expectations.find((e) => e.kind === "FAIL" && e.file.test(file) && name.includes(e.subtest ?? ""));
 
 // Running tests.
 
@@ -821,7 +814,7 @@ for (const t of listTests()) {
     let fileExpected = 0;
     const harnessOk = result.status === "OK";
     if (!harnessOk) {
-      const e = failOf(id, "", result.message);
+      const e = failOf(id, "");
       if (e) {
         e.used++;
         expectedFail++;
@@ -831,7 +824,7 @@ for (const t of listTests()) {
       }
     }
     for (const s of result.tests) {
-      const e = failOf(id, s.name, s.status === "PASS" ? "" : s.message);
+      const e = failOf(id, s.name);
       if (s.status === "PASS") {
         pass++;
         filePass++;
@@ -850,7 +843,7 @@ for (const t of listTests()) {
         problems.push(`${id} :: ${s.name}: ${s.status} ${s.message ?? ""}`);
       }
     }
-    const unexpected = fileFail || (!harnessOk && !failOf(id, "", result.message));
+    const unexpected = fileFail || (!harnessOk && !failOf(id, ""));
     console.log(
       `${unexpected ? "FAIL" : "ok  "} ${id}: ${filePass} passed, ${fileFail} failed, ${fileExpected} expected to fail` +
         `${harnessOk ? "" : ` (harness ${result.status})`} in ${Date.now() - started} ms`,

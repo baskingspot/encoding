@@ -1,4 +1,4 @@
-# Tests test/wpt/run.mjs cannot pass yet, and why. One per line:
+# Tests test/wpt/run.mjs cannot run or pass, and why. One per line:
 #   SKIP <glob>[?variant] -- reason          not run
 #   FAIL <glob> [:: <subtest substring>] -- reason   run, expected to fail
 # Globs are relative to vendor/wpt; * stays inside a directory, ** does not.
