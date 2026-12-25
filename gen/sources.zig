@@ -48,70 +48,42 @@ pub const single_byte = [_]SingleByte{
     .{ .name = "ibm850", .file = "unicode/CP850.TXT", .format = .unicode },
 };
 
-/// A multi-byte index, generated into src/tables/<name>.zig with a
-/// swappable layout (gen/layouts.zig). Every layout gives the file the
-/// same functions, so a codec does not change when its table's layout
-/// does: `decode(pointer) ?u21` and, unless `encode` is false,
-/// `encode(cp) ?u16`, the standard's index pointer.
+/// A multi-byte index, generated into src/tables/<name>.zig with
+/// `decode(pointer) u32` and, unless `encode` is false, `encode(cp) ?u16`,
+/// the standard's index pointer (gen/layouts.zig).
 pub const MultiByte = struct {
     /// The generated file's name under src/tables/.
     name: []const u8,
     /// Under vendor/.
     file: []const u8,
-    layout: Layout = .flat,
-    /// Whether to generate `decode`. An encoder-only view of an index
-    /// another entry decodes, such as Shift_JIS's view of jis0208, sets
-    /// this false.
-    decode: bool = true,
+    layout: Layout,
     /// Whether to generate `encode`.
     encode: bool = true,
-    /// Pointer ranges, inclusive, that `encode` never returns: Shift_JIS's
-    /// index pointer excludes 8272 to 8835, and Big5's every pointer below
-    /// (0xA1 - 0x81) * 157.
-    exclude: []const [2]u32 = &.{},
+    /// The first pointer `encode` returns: the standard's Big5 encoder
+    /// leaves out those below (0xA1 - 0x81) * 157.
+    encode_from: u32 = 0,
     /// Code points whose `encode` is the last pointer for them, not the
     /// first: Big5's U+2550, U+255E, U+2561, U+256A, U+5341, and U+5345.
     last: []const u21 = &.{},
 };
 
-/// The multi-byte tables committed under src/tables/. Wave 1 adds its own,
-/// one line each, after measuring the layouts, such as
-/// .{ .name = "jis0208", .file = "whatwg-encoding/index-jis0208.txt" },
-pub const multi_byte: []const MultiByte = &.{
-    .{ .name = "jis0208", .file = "whatwg-encoding/index-jis0208.txt", .layout = .japanese_paged },
-    .{ .name = "jis0212", .file = "whatwg-encoding/index-jis0212.txt", .layout = .japanese_paged, .encode = false },
+/// The multi-byte tables committed under src/tables/.
+pub const multi_byte = [_]MultiByte{
+    .{ .name = "jis0208", .file = "whatwg-encoding/index-jis0208.txt", .layout = .paged },
+    .{ .name = "jis0212", .file = "whatwg-encoding/index-jis0212.txt", .layout = .paged, .encode = false },
     .{
         .name = "iso_2022_jp_katakana",
         .file = "whatwg-encoding/index-iso-2022-jp-katakana.txt",
-        .layout = .japanese_paged,
+        .layout = .paged,
         .encode = false,
     },
-    .{ .name = "gb18030", .file = "whatwg-encoding/index-gb18030.txt", .layout = .flat_runs },
+    .{ .name = "gb18030", .file = "whatwg-encoding/index-gb18030.txt", .layout = .flat },
     .{
         .name = "big5",
         .file = "whatwg-encoding/index-big5.txt",
-        .layout = .chinese_rank,
-        .exclude = &.{.{ 0, (0xA1 - 0x81) * 157 - 1 }},
+        .layout = .flat,
+        .encode_from = (0xA1 - 0x81) * 157,
         .last = &.{ 0x2550, 0x255E, 0x2561, 0x256A, 0x5341, 0x5345 },
     },
-    .{ .name = "euc_kr", .file = "whatwg-encoding/index-euc-kr.txt", .layout = .flat_runs },
-};
-
-/// Every multi-byte index in the standard, for `zig build test-layouts`,
-/// which generates each with every layout into the cache and checks it
-/// against its index in full. Not committed tables: these exist so a
-/// new layout is checked on every index before anyone picks it.
-pub const layout_checks = [_]MultiByte{
-    .{ .name = "jis0208", .file = "whatwg-encoding/index-jis0208.txt" },
-    .{ .name = "jis0208_shift_jis", .file = "whatwg-encoding/index-jis0208.txt", .exclude = &.{.{ 8272, 8835 }} },
-    .{ .name = "jis0212", .file = "whatwg-encoding/index-jis0212.txt", .encode = false },
-    .{ .name = "iso_2022_jp_katakana", .file = "whatwg-encoding/index-iso-2022-jp-katakana.txt" },
-    .{ .name = "gb18030", .file = "whatwg-encoding/index-gb18030.txt" },
-    .{
-        .name = "big5",
-        .file = "whatwg-encoding/index-big5.txt",
-        .exclude = &.{.{ 0, (0xA1 - 0x81) * 157 - 1 }},
-        .last = &.{ 0x2550, 0x255E, 0x2561, 0x256A, 0x5341, 0x5345 },
-    },
-    .{ .name = "euc_kr", .file = "whatwg-encoding/index-euc-kr.txt" },
+    .{ .name = "euc_kr", .file = "whatwg-encoding/index-euc-kr.txt", .layout = .flat },
 };

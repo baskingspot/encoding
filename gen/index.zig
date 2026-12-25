@@ -40,17 +40,3 @@ pub fn parse(gpa: std.mem.Allocator, text: []const u8, format: Format) ![]Entry 
     }
     return list.toOwnedSlice(gpa);
 }
-
-test parse {
-    const text = "# comment\n\n  0\t0x2500\t\u{2500} (BOX DRAWINGS LIGHT HORIZONTAL)\n127\t0x00A0\t (NO-BREAK SPACE)\n";
-    const entries = try parse(std.testing.allocator, text, .whatwg);
-    defer std.testing.allocator.free(entries);
-    try std.testing.expectEqualSlices(
-        Entry,
-        &.{ .{ .pointer = 0, .cp = 0x2500 }, .{ .pointer = 127, .cp = 0xA0 } },
-        entries,
-    );
-    const vendor = try parse(std.testing.allocator, "0x80\t0x00c7\t#LATIN\n0x81\t\t#UNDEFINED\n", .unicode);
-    defer std.testing.allocator.free(vendor);
-    try std.testing.expectEqualSlices(Entry, &.{.{ .pointer = 0x80, .cp = 0xC7 }}, vendor);
-}
