@@ -51,9 +51,12 @@ pub fn DecodingReader(comptime D: type) type {
         /// decoder held bytes it reads again.
         malformed: ?u64,
         phase: Phase,
-        /// Output decoded into a call's scratch space that did not fit the
-        /// caller's: the rest of one character, given out first next time.
-        spill: [64]u8,
+        /// Output decoded but not given out, which goes out first next time:
+        /// the rest of a character that did not fit the caller's space, or
+        /// what an unbuffered writer has yet to take. Such a writer gets it
+        /// in one write, often a system call, so it is as long as
+        /// `spill_len` counts (docs/slop/results/fixes-20261225.md).
+        spill: [255]u8,
         spill_len: u8,
 
         const Phase = enum(u8) { reading, input_ended, done, failed };
