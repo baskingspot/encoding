@@ -6,24 +6,7 @@ encoding in the plan's phase 1 has its codec.
 A family is `src/<family>.zig`: one or more encodings with shared code, as
 `single_byte.zig` is for 30. `src/codecs.zig` lists the families, and
 `implemented`, which the tests, the oracle, and the benchmark arm go through,
-comes from that list. Its interface:
-
-```zig
-pub const encodings = [_]Encoding{ ... };   // the ones it decodes
-pub const Decoder = struct {
-    pub fn init(e: Encoding) Decoder;
-    pub fn decode(d: *Decoder, comptime Unit: type, src: []const u8,
-        dst: []Unit, last: bool, mode: DecoderMode) DecodeResult;
-    pub fn maxLen(d: *const Decoder, comptime Unit: type, n: usize) ?usize;
-};
-pub const Encoder = struct {                // unless it has none
-    pub fn init(e: Encoding) Encoder;
-    pub fn encode(e: *Encoder, comptime Unit: type, src: []const Unit,
-        dst: []u8, last: bool, mode: EncoderMode) EncodeResult;
-    pub fn maxLen(e: *const Encoder, comptime Unit: type, n: usize,
-        mode: EncoderMode) ?usize;
-};
-```
+comes from that list. The top of that file has the interface.
 
 A family that implements several encodings and tells them apart at run
 time may also declare `decodeAs` and `encodeAs`: `decode` and `encode`
