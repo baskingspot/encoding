@@ -369,14 +369,14 @@ pub fn Decoder(comptime set: Set) type {
 
         fn verdict(d: *const Self) Verdict {
             const held = d.pending[0..d.pending_len];
-            var undecided = false;
+            // The marks' first bytes differ, so at most one agrees.
             for (boms) |m| {
                 if (d.phase == .remove and m.encoding != d.encoding) continue;
-                const bytes = m.bytes;
-                if (std.mem.startsWith(u8, held, bytes)) return .{ .bom = m.encoding };
-                if (std.mem.startsWith(u8, bytes, held)) undecided = true;
+                const n = @min(held.len, m.bytes.len);
+                if (!std.mem.eql(u8, held[0..n], m.bytes[0..n])) continue;
+                return if (n == m.bytes.len) .{ .bom = m.encoding } else .undecided;
             }
-            return if (undecided) .undecided else .none;
+            return .none;
         }
 
         fn decodeSlow(d: *Self, comptime Unit: type, src: []const u8, dst: []Unit, last: bool) Result {
