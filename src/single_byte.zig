@@ -393,7 +393,9 @@ inline fn join(lo: V, hi: V) W {
 /// each over 64 entries, and bit 6 picks between them.
 inline fn permuteBlock(table: *const Table, v: V) W {
     const permute = @"llvm.x86.avx512.vpermi2var.hi.512";
-    const t: [4]@Vector(32, u16) = @bitCast(table.*);
+    // Not `@bitCast(table.*)`, which Zig 0.17 compiles to 2,000 scalar
+    // instructions a block.
+    const t: *align(@alignOf(Table)) const [4]@Vector(32, u16) = @ptrCast(table);
     const wide: W = v;
     const idx = @shuffle(u16, wide, undefined, std.simd.iota(i32, 32) & @as(@Vector(32, i32), @splat(block - 1)));
     const lo = permute(t[0], idx, t[1]);
