@@ -40,8 +40,8 @@
             .lazy = true,
         },
         .utf = .{
-            .url = "https://baskingspot.dev/utf/v0.2.5.tar.gz",
-            .hash = "utf-0.2.5-2GlLtmVCCACtTZOtd04SbaB1kPKW7Cp0_iBKQdTiqr0w",
+            .url = "https://baskingspot.dev/utf/v0.2.6.tar.gz",
+            .hash = "utf-0.2.6-2GlLtnIMCAB9zLVl8FE0Hk115XFdO3F6tDG21DBJQKS5",
         },
     },
     // Specifies the set of files and directories that are included in this package.
