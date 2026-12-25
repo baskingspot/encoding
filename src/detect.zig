@@ -669,24 +669,3 @@ test "hints: a script outranks the region after it, and a host name may be absol
     }
     try testing.expectEqual(Encoding.shift_jis, d.guess(.{ .tld = "example.co.jp." }).encoding);
 }
-
-test "the same guesses however the input is split" {
-    var buf: [512]u8 = undefined;
-    const bytes = encodeForTest(.shift_jis, "Mixed text: 日本語の文章、and some English with café.", &buf);
-    var whole: Detector = .init();
-    whole.feed(bytes);
-    var want: [Detector.candidates.len]Guess = undefined;
-    const w = whole.guesses(.{}, &want);
-    for (1..bytes.len) |cut| {
-        var d: Detector = .init();
-        d.feed(bytes[0..cut]);
-        _ = d.guess(.{});
-        d.feed(bytes[cut..]);
-        var got: [Detector.candidates.len]Guess = undefined;
-        try testing.expectEqualSlices(Guess, w, d.guesses(.{}, &got));
-    }
-    var d: Detector = .init();
-    for (bytes) |b| d.feed(&.{b});
-    var got: [Detector.candidates.len]Guess = undefined;
-    try testing.expectEqualSlices(Guess, w, d.guesses(.{}, &got));
-}

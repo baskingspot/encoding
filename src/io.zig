@@ -292,20 +292,6 @@ const testing = std.testing;
 const Decoder = coder.DecoderFor(&coder.implemented);
 const Encoder = coder.EncoderFor(&coder.implemented);
 
-test "DecodingReader: Shift_JIS to UTF-8, read a byte at a time" {
-    // ｱ (half-width katakana) and 日本.
-    var input: Reader = .fixed("a\xB1\x93\xFA\x96\x7B");
-    var buf: [1]u8 = undefined;
-    var dr: DecodingReader(Decoder) = .init(&input, .init(.shift_jis, .{}), &buf);
-    var out: [16]u8 = undefined;
-    var n: usize = 0;
-    while (dr.interface.takeByte()) |b| : (n += 1) {
-        out[n] = b;
-    } else |err| try testing.expectEqual(error.EndOfStream, err);
-    try testing.expectEqualStrings("a\u{FF71}\u{65E5}\u{672C}", out[0..n]);
-    try testing.expectEqual(6, dr.read);
-}
-
 test "DecodingReader: a sequence cut off at the end, into an unbuffered writer" {
     var input: Reader = .fixed("x\xE2\x82");
     var dr: DecodingReader(Decoder) = .init(&input, .init(.utf_8, .{}), &.{});
@@ -343,21 +329,6 @@ test "DecodingReader: fatal mode reads up to the error, then fails" {
     try testing.expectError(error.ReadFailed, dr.interface.readSliceShort(&out));
     try testing.expectEqual(@as(?u64, 3), dr.malformed);
     try testing.expectError(error.ReadFailed, dr.interface.takeByte());
-}
-
-test "EncodingWriter: ISO-2022-JP across writes, ended" {
-    var out: [64]u8 = undefined;
-    var fw: Writer = .fixed(&out);
-    var buf: [2]u8 = undefined;
-    var ew: EncodingWriter(Encoder) = .init(&fw, .init(.iso_2022_jp, .{}), &buf);
-    for ("a\u{3042}") |byte| try ew.interface.writeByte(byte);
-    try ew.interface.flush();
-    // The kana is out; the return to ASCII waits for what comes next.
-    try testing.expectEqualStrings("a\x1B$B$\"", fw.buffered());
-    try ew.interface.writeByte('b');
-    try ew.end();
-    try testing.expectEqualStrings("a\x1B$B$\"\x1B(Bb", fw.buffered());
-    try testing.expectError(error.WriteFailed, ew.interface.writeAll("c"));
 }
 
 test "EncodingWriter: a character cut off at the end, and fatal mode" {

@@ -85,6 +85,9 @@ pub fn build(b: *std.Build) void {
     });
     const run_generated = b.addRunArtifact(generated_tests);
     run_generated.addArg(seed);
+    // A run takes seconds: a codec that stops making progress fails soon, by
+    // the test's name. Under qemu the runner's ten minutes stand.
+    if (target.result.cpu.arch == b.graph.host.result.cpu.arch) run_generated.addArg("--timeout=60s");
     test_step.dependOn(&run_generated.step);
     b.step("generated-tests", "Install the generated tests' binary, for `just fuzz` to run with other seeds")
         .dependOn(&b.addInstallArtifact(generated_tests, .{}).step);

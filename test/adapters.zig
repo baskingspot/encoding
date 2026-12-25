@@ -248,8 +248,11 @@ fn checkReader(
             if (@max(at, one.read) - @min(at, one.read) > 3)
                 return fail("{s}: malformed at {d}, one call at {d}", .{ enc.name(), at, one.read });
         },
-        else => if (end != error.EndOfStream or dr.malformed != null)
-            return fail("{s}: ended with {t}, malformed {any}", .{ enc.name(), end, dr.malformed }),
+        else => {
+            if (end != error.EndOfStream or dr.malformed != null)
+                return fail("{s}: ended with {t}, malformed {any}", .{ enc.name(), end, dr.malformed });
+            if (dr.read != src.len) return fail("{s}: {d} bytes read of {d}", .{ enc.name(), dr.read, src.len });
+        },
     }
 }
 
