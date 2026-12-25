@@ -55,7 +55,7 @@
     .paths = .{
         "build.zig",
         "build.zig.zon",
-        // build.zig imports gen/sources.zig and gen/layouts.zig.
+        // build.zig imports gen/sources.zig, and that gen/layouts.zig.
         "gen",
         "src",
         "LICENSE",

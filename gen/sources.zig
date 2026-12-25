@@ -1,52 +1,9 @@
-//! What the generator builds, and from which vendored file: the registry
-//! `just gen` reads. Adding an encoding adds one line here when it needs a
-//! table (docs/slop/codecs.md).
+//! The multi-byte tables the generator builds, and from which vendored
+//! file: the registry `just gen` reads. An encoding with a multi-byte index
+//! adds one line here (docs/slop/codecs.md); the single-byte
+//! tables come from the standard's own list of encodings.
 
-const index = @import("index.zig");
 const Layout = @import("layouts.zig").Layout;
-
-/// A single-byte encoding's table: the code points of bytes 0x80 to 0xFF.
-/// Bytes below 0x80 are ASCII in every one.
-pub const SingleByte = struct {
-    /// The table's name in src/tables/single_byte.zig, an `Encoding` tag.
-    name: []const u8,
-    /// Under vendor/.
-    file: []const u8,
-    format: index.Format = .whatwg,
-};
-
-pub const single_byte = [_]SingleByte{
-    .{ .name = "ibm866", .file = "whatwg-encoding/index-ibm866.txt" },
-    .{ .name = "iso_8859_2", .file = "whatwg-encoding/index-iso-8859-2.txt" },
-    .{ .name = "iso_8859_3", .file = "whatwg-encoding/index-iso-8859-3.txt" },
-    .{ .name = "iso_8859_4", .file = "whatwg-encoding/index-iso-8859-4.txt" },
-    .{ .name = "iso_8859_5", .file = "whatwg-encoding/index-iso-8859-5.txt" },
-    .{ .name = "iso_8859_6", .file = "whatwg-encoding/index-iso-8859-6.txt" },
-    .{ .name = "iso_8859_7", .file = "whatwg-encoding/index-iso-8859-7.txt" },
-    .{ .name = "iso_8859_8", .file = "whatwg-encoding/index-iso-8859-8.txt" },
-    .{ .name = "iso_8859_10", .file = "whatwg-encoding/index-iso-8859-10.txt" },
-    .{ .name = "iso_8859_13", .file = "whatwg-encoding/index-iso-8859-13.txt" },
-    .{ .name = "iso_8859_14", .file = "whatwg-encoding/index-iso-8859-14.txt" },
-    .{ .name = "iso_8859_15", .file = "whatwg-encoding/index-iso-8859-15.txt" },
-    .{ .name = "iso_8859_16", .file = "whatwg-encoding/index-iso-8859-16.txt" },
-    .{ .name = "koi8_r", .file = "whatwg-encoding/index-koi8-r.txt" },
-    .{ .name = "koi8_u", .file = "whatwg-encoding/index-koi8-u.txt" },
-    .{ .name = "macintosh", .file = "whatwg-encoding/index-macintosh.txt" },
-    .{ .name = "windows_874", .file = "whatwg-encoding/index-windows-874.txt" },
-    .{ .name = "windows_1250", .file = "whatwg-encoding/index-windows-1250.txt" },
-    .{ .name = "windows_1251", .file = "whatwg-encoding/index-windows-1251.txt" },
-    .{ .name = "windows_1252", .file = "whatwg-encoding/index-windows-1252.txt" },
-    .{ .name = "windows_1253", .file = "whatwg-encoding/index-windows-1253.txt" },
-    .{ .name = "windows_1254", .file = "whatwg-encoding/index-windows-1254.txt" },
-    .{ .name = "windows_1255", .file = "whatwg-encoding/index-windows-1255.txt" },
-    .{ .name = "windows_1256", .file = "whatwg-encoding/index-windows-1256.txt" },
-    .{ .name = "windows_1257", .file = "whatwg-encoding/index-windows-1257.txt" },
-    .{ .name = "windows_1258", .file = "whatwg-encoding/index-windows-1258.txt" },
-    .{ .name = "x_mac_cyrillic", .file = "whatwg-encoding/index-x-mac-cyrillic.txt" },
-    // Outside the standard: IBM 437 and 850 from Unicode's vendor mappings.
-    .{ .name = "ibm437", .file = "unicode/CP437.TXT", .format = .unicode },
-    .{ .name = "ibm850", .file = "unicode/CP850.TXT", .format = .unicode },
-};
 
 /// A multi-byte index, generated into src/tables/<name>.zig with
 /// `decode(pointer) u32` and, unless `encode` is false, `encode(cp) ?u16`,
