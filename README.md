@@ -126,11 +126,11 @@ try out_writer.flush();
 
 ## Correctness
 
-The Encoding Standard is the specification, word for word: its decoder and encoder algorithms, its error handling, its label table, and its byte order mark rules. The tables are generated from the standard's own index files, vendored unmodified, and the tests check every entry of every index in both directions.
+The Encoding Standard is the specification, word for word: its decoder and encoder algorithms, its error handling, its label table, and its byte order mark rules. The tables are generated from the standard's own index files, vendored unmodified, and the tests check every entry of every index in both directions, and every code point no index has.
 
 - **web-platform-tests.** The browsers' encoding tests run against the package built as WebAssembly, behind a small `TextDecoder` and `TextEncoder` shim. 1,139,861 subtests pass. One fails, where the test expects a fatal streaming error to drop the unread input and the standard keeps it. Twelve files are skipped: five need a browser or a server, and seven are reftests or manual pages.
-- **encoding_rs, differentially.** Every decoder and encoder is compared with encoding_rs on random input and on exhaustive sets: every byte on both sides of the 16- and 64-byte SIMD blocks, every two-byte sequence, and every three- and four-byte sequence of the bytes that start, continue, and end multi-byte characters, in one call and a byte at a time, both error modes and every byte order mark option. They agree on all of it, fatal errors' positions included, and on every label.
-- **Fuzzing.** Every codec and the detector are fuzzed for crashes, safety checks, hangs, ill-formed output, and any split of the input or size of buffer that changes the output. Decoders read untrusted bytes, so they keep Zig's safety checks on in safe builds.
+- **encoding_rs, differentially.** Every decoder and encoder is compared with encoding_rs on generated input and on every two-byte sequence, the four-byte sequences of the bytes that start, continue, and end multi-byte characters, and every code point of planes 0 to 2, in both error modes and with every byte order mark option. They agree on all of it and on every label. One count differs: where an ESC cuts an ISO-2022-JP character short, this package reports the fatal error after the ESC, which the decoder has read, and encoding_rs before it.
+- **Reference codecs.** The tests hold a second set of codecs, written from the standard's text without the package's source, as plain and slow as the standard. Every codec is compared with them on generated input: any split into calls and any size of output buffer must give the same output and the same errors at the same positions. `just fuzz` runs the same tests with new seeds for as long as you give it. Decoders read untrusted bytes, so they keep Zig's safety checks on in safe builds.
 - **Big-endian and aarch64.** The tests run on s390x and aarch64 under qemu, so the byte-order paths and the NEON code are tested; their speed is not measured.
 
 ## Performance
@@ -257,7 +257,7 @@ Half of each encoding's articles are guessed right, and stay right, from the fir
 
 ## Work on it
 
-Direnv loads the dev shell, and `just` lists the recipes. `just ci` runs what CI runs: the tests in Debug and ReleaseSafe and on big-endian s390x and aarch64 under qemu, the table checks against the standard's indexes, lint, a differential against encoding_rs, the web-platform-tests encoding tests, and a bounded fuzz run. `just fuzz` fuzzes longer.
+Direnv loads the dev shell, and `just` lists the recipes. `just ci` runs what CI runs: `just test`, which builds the tests with bs, our Zig compiler, and takes a few seconds; the same tests built by Zig, for each x86-64 level and for big-endian s390x and aarch64 under qemu; lint; a check that the generated tables are current; a differential against encoding_rs; and the web-platform-tests encoding tests. Tests build in Debug only.
 
 `just bench-compare` benchmarks against encoding_rs, ICU, glibc iconv, GNU libiconv, and Go's x/text; [`bench/README.md`](bench/README.md) describes the arms, the corpus, and the method. `just detect-score` scores the detector against chardetng and uchardet; [`test/detect/README.md`](test/detect/README.md) describes its corpus and trainer. Third-party material and its licenses are in [`THIRD_PARTY.md`](THIRD_PARTY.md), and changes in [`CHANGELOG.md`](CHANGELOG.md).
 

@@ -1,539 +1,626 @@
-//! The properties every codec must have, as checks the streaming tests
-//! (test/stream.zig) and the fuzz driver (test/fuzz/main.zig) run on their
-//! inputs:
+//! What every codec must do, checked on generated input against the
+//! reference codecs (test/reference.zig):
 //!
-//! - Decoding writes well-formed UTF-8 and UTF-16, and the two agree.
-//! - Any split of the input into chunks, and any output buffer down to four
-//!   bytes (two units), gives the output of one call, with fatal mode's
-//!   errors after the same output.
-//! - A buffer of `maxUtf8Len` (`maxUtf16Len`, `maxLenFromUtf8`, ...) takes
-//!   the whole input in one call, and a call short of room still makes
-//!   progress.
-//! - Encoding from UTF-8 and from UTF-16 gives the same bytes, and the same
-//!   unmappable characters in fatal mode.
+//! - One call in a buffer of the max length gives the reference's output,
+//!   and in fatal mode its errors at the same offsets.
+//! - So does any split of the input into calls and any sizes of output
+//!   buffer, a call short of room making progress once it has the minimum.
 //!
-//! Each check returns `error.PropertyFailed` after printing what differs.
+//! A test's input comes from its seed alone, so a failure prints the seed
+//! and a shrunk input, and `just fuzz` runs the same tests with new seeds.
 
 const std = @import("std");
+const Allocator = std.mem.Allocator;
+const testing = std.testing;
 
 const encoding = @import("encoding");
 const Decoder = encoding.Decoder;
 const Encoder = encoding.Encoder;
 const Encoding = encoding.Encoding;
 
-pub const Error = error{PropertyFailed} || std.mem.Allocator.Error;
+const reference = @import("reference.zig");
+const Reference = reference.Reference;
 
-fn fail(comptime fmt: []const u8, args: anytype) error{PropertyFailed} {
-    std.debug.print("property failed: " ++ fmt ++ "\n", args);
+pub const Error = error{PropertyFailed} || Allocator.Error;
+
+/// Set while a failing input is shrunk, whose failures are not news.
+var quiet = false;
+
+pub fn fail(comptime fmt: []const u8, args: anytype) error{PropertyFailed} {
+    if (!quiet) std.debug.print("property failed: " ++ fmt ++ "\n", args);
     return error.PropertyFailed;
 }
 
-/// Where fatal mode reported an error: the input offset (`read`) and the
-/// output written before it. The output offset is the same however the
-/// input is split; the input offset can be up to three bytes later when a
-/// byte the decoder reads again came in an earlier call, as with half a
-/// UTF-16 code unit held at the end of a chunk.
-pub const Mark = struct { in: usize, out: usize };
+/// Where fatal mode reported an error: the input read and the output
+/// written up to it.
+pub const Mark = struct { in: usize, out: usize, cp: u21 = 0 };
 
-fn sameMarks(a: []const Mark, b: []const Mark) bool {
-    if (a.len != b.len) return false;
-    for (a, b) |x, y| {
-        if (x.out != y.out) return false;
-        if (@max(x.in, y.in) - @min(x.in, y.in) > 3) return false;
+/// How a stream is cut into calls.
+pub const Calls = struct {
+    /// Ascending offsets where a call's input ends, besides its own end.
+    cuts: []const usize = &.{},
+    room: union(enum) {
+        /// What the max-length function says, which must be enough.
+        max,
+        /// This many units.
+        exactly: usize,
+        /// Any number up to this many, below the minimum too.
+        random: struct { std.Random, usize },
+    } = .max,
+
+    fn random(arena: Allocator, rng: std.Random, len: usize) !Calls {
+        const cuts = try arena.alloc(usize, rng.uintAtMost(usize, @min(len, 16)));
+        for (cuts) |*c| c.* = rng.uintAtMost(usize, len);
+        std.mem.sort(usize, cuts, {}, std.sort.asc(usize));
+        const most = 1 + rng.uintLessThan(usize, 80);
+        return .{ .cuts = cuts, .room = if (rng.boolean()) .max else .{ .random = .{ rng, most } } };
     }
-    return true;
+
+    fn everyUnit(arena: Allocator, len: usize, room: usize) !Calls {
+        const cuts = try arena.alloc(usize, len);
+        for (cuts, 0..) |*c, i| c.* = i;
+        return .{ .cuts = cuts, .room = .{ .exactly = room } };
+    }
+};
+
+/// What a stream converts to: the output, and fatal mode's errors.
+pub fn Converted(comptime Out: type) type {
+    return struct { units: []const Out, errors: []const Mark };
 }
 
-/// What a whole stream decodes to: the output, and in fatal mode where
-/// each error was reported.
-pub fn Decoded(comptime Unit: type) type {
-    return struct {
-        units: []Unit,
-        errors: []Mark,
-        /// The encoding in use at the end, after any byte order mark.
-        encoding: Encoding,
-    };
-}
-
-/// Decodes `src` in chunks that end at each of `cuts` (ascending offsets)
-/// and at its end, into output buffers of `room` units, or of what
-/// `maxUtf8Len` says when `room` is 0, going on after each error.
-pub fn decode(
-    comptime Unit: type,
-    gpa: std.mem.Allocator,
-    enc: Encoding,
-    options: Decoder.Options,
-    src: []const u8,
-    cuts: []const usize,
-    room: usize,
-) Error!Decoded(Unit) {
-    var d: Decoder = .init(enc, options);
-    var units: std.ArrayList(Unit) = .empty;
+/// Runs `src` through `coder`, a `Decoder` writing `Out` or an `Encoder`
+/// reading `In`, in `calls`, going on after each error. An error's `in` is
+/// never before its call's input: what earlier calls read stays read. So
+/// with `want`, each error's offset must be the one there, or its call's
+/// start if that is later.
+pub fn convert(
+    comptime In: type,
+    comptime Out: type,
+    arena: Allocator,
+    coder: anytype,
+    src: []const In,
+    calls: Calls,
+    want: ?[]const Mark,
+) Error!Converted(Out) {
+    const decoding = @TypeOf(coder.*) == Decoder;
+    const name = coder.encoding.name();
+    const min_room: usize = if (!decoding) encoding.max_ncr_len else 4 / @sizeOf(Out);
+    var units: std.ArrayList(Out) = .empty;
     var errors: std.ArrayList(Mark) = .empty;
-    var buf: []Unit = &.{};
-    defer gpa.free(buf);
-    var start: usize = 0;
-    var k: usize = 0;
-    while (true) {
-        const end = if (k < cuts.len) cuts[k] else src.len;
-        k += 1;
-        const last = k > cuts.len;
-        var chunk = src[start..end];
-        var pos = start;
-        var stalls: usize = 0;
+    var pos: usize = 0;
+    var stalled = false;
+    for (0..calls.cuts.len + 1) |k| {
+        const last = k == calls.cuts.len;
+        const end = if (last) src.len else calls.cuts[k];
         while (true) {
-            const max = if (Unit == u8) d.maxUtf8Len(chunk.len) else d.maxUtf16Len(chunk.len);
-            const cap = if (room != 0) room else max orelse
-                return fail("{s}: max length overflows for {d} bytes", .{ enc.name(), chunk.len });
-            if (buf.len < cap) {
-                gpa.free(buf);
-                buf = try gpa.alloc(Unit, cap);
-            }
-            const r = if (Unit == u8)
-                d.decodeToUtf8(chunk, buf[0..cap], last)
+            const rest = src[pos..end];
+            const room = switch (calls.room) {
+                .max => (if (decoding and Out == u8)
+                    coder.maxUtf8Len(rest.len)
+                else if (decoding)
+                    coder.maxUtf16Len(rest.len)
+                else if (In == u8)
+                    coder.maxLenFromUtf8(rest.len)
+                else
+                    coder.maxLenFromUtf16(rest.len)).?,
+                .exactly => |n| n,
+                .random => |r| @max(r[0].uintAtMost(usize, r[1]), if (stalled) min_room else 0),
+            };
+            const dst = try units.addManyAsSlice(arena, room);
+            const r = if (decoding and Out == u8)
+                coder.decodeToUtf8(rest, dst, last)
+            else if (decoding)
+                coder.decodeToUtf16(rest, dst, last)
+            else if (In == u8)
+                coder.encodeFromUtf8(rest, dst, last)
             else
-                d.decodeToUtf16(chunk, buf[0..cap], last);
-            if (r.read > chunk.len or r.written > cap) return fail(
-                "{s}: read {d} of {d}, wrote {d} of {d}",
-                .{ enc.name(), r.read, chunk.len, r.written, cap },
-            );
-            try units.appendSlice(gpa, buf[0..r.written]);
-            chunk = chunk[r.read..];
+                coder.encodeFromUtf16(rest, dst, last);
+            if (r.read > rest.len or r.written > room)
+                return fail("{s}: read {d} of {d}, wrote {d} of {d}", .{
+                    name, r.read, rest.len, r.written, room,
+                });
+            units.items.len -= room - r.written;
+            const start = pos;
             pos += r.read;
             switch (r.status) {
                 .input_empty => {
-                    if (chunk.len != 0) return fail(
-                        "{s}: input_empty with {d} bytes unread",
-                        .{ enc.name(), chunk.len },
-                    );
+                    if (pos != end) return fail("{s}: input_empty with {d} units unread", .{ name, end - pos });
                     break;
                 },
                 .output_full => {
-                    if (room == 0) return fail(
-                        "{s}: output_full in a buffer of the max length ({d}) at offset {d}",
-                        .{ enc.name(), cap, pos },
-                    );
-                    if (r.read == 0 and r.written == 0) {
-                        stalls += 1;
-                        if (stalls > 2) return fail(
-                            "{s}: no progress with {d} units of room at offset {d}",
-                            .{ enc.name(), room, pos },
-                        );
-                    } else stalls = 0;
+                    if (calls.room == .max) return fail("{s}: output_full in the max length, {d}", .{ name, room });
+                    stalled = r.read == 0 and r.written == 0;
+                    if (stalled and room >= min_room)
+                        return fail("{s}: no progress with room for {d}", .{ name, room });
                 },
-                .malformed => {
-                    if (options.mode != .fatal) return fail("{s}: malformed in replacement mode", .{enc.name()});
-                    try errors.append(gpa, .{ .in = pos, .out = units.items.len });
+                else => {
+                    const mark: Mark = .{
+                        .in = pos,
+                        .out = units.items.len,
+                        .cp = if (decoding) 0 else r.unmappable,
+                    };
+                    if (want) |marks| {
+                        if (errors.items.len == marks.len)
+                            return fail("{s}: more errors than {d}", .{ name, marks.len });
+                        var expected = marks[errors.items.len];
+                        expected.in = @max(expected.in, start);
+                        if (!std.meta.eql(expected, mark))
+                            return fail("{s}: error {any}, not {any}", .{ name, mark, expected });
+                    }
+                    try errors.append(arena, mark);
                 },
             }
         }
-        start = end;
-        if (last) break;
     }
-    return .{ .units = try units.toOwnedSlice(gpa), .errors = try errors.toOwnedSlice(gpa), .encoding = d.encoding };
+    return .{ .units = units.items, .errors = errors.items };
 }
 
-fn freeDecoded(gpa: std.mem.Allocator, d: anytype) void {
-    gpa.free(d.units);
-    gpa.free(d.errors);
+/// `units` for printing in hexadecimal, UTF-16 in the machine's byte order.
+fn bytesOf(units: anytype) []const u8 {
+    return std.mem.sliceAsBytes(units);
 }
 
-/// Whether `units` is well-formed UTF-16.
-pub fn wellFormedUtf16(units: []const u16) bool {
-    var i: usize = 0;
-    while (i < units.len) : (i += 1) {
-        const u = units[i];
-        if (u >= 0xDC00 and u <= 0xDFFF) return false;
-        if (u >= 0xD800 and u <= 0xDBFF) {
-            if (i + 1 == units.len or units[i + 1] < 0xDC00 or units[i + 1] > 0xDFFF) return false;
-            i += 1;
-        }
+fn check(
+    comptime In: type,
+    comptime Out: type,
+    arena: Allocator,
+    init: anytype,
+    src: []const In,
+    calls: Calls,
+    want: Converted(Out),
+) Error!void {
+    var coder = init;
+    const got = try convert(In, Out, arena, &coder, src, calls, want.errors);
+    if (got.errors.len != want.errors.len)
+        return fail("{s}: {d} errors, not {d}", .{ init.encoding.name(), got.errors.len, want.errors.len });
+    if (std.mem.eql(Out, got.units, want.units)) return;
+    return fail("{s} from {s} to {s}, {t}, {any}:\n  got  {x}\n  want {x}", .{
+        init.encoding.name(), @typeName(In), @typeName(Out), init.mode, calls, bytesOf(got.units), bytesOf(want.units),
+    });
+}
+
+fn appendUnits(comptime Unit: type, arena: Allocator, list: *std.ArrayList(Unit), cp: u21) !void {
+    if (Unit == u8) {
+        var buf: [4]u8 = undefined;
+        return list.appendSlice(arena, buf[0 .. std.unicode.utf8Encode(cp, &buf) catch unreachable]);
     }
-    return true;
+    if (cp < 0x10000) return list.append(arena, @intCast(cp));
+    try list.append(arena, @intCast(0xD800 + (cp - 0x10000 >> 10)));
+    try list.append(arena, @intCast(0xDC00 + (cp & 0x3FF)));
 }
 
-/// Ascending offsets in `0..len`, for chunk boundaries.
-fn randomCuts(gpa: std.mem.Allocator, rng: std.Random, len: usize, n: usize) ![]usize {
-    const cuts = try gpa.alloc(usize, n);
-    for (cuts) |*c| c.* = rng.uintAtMost(usize, len);
-    std.mem.sort(usize, cuts, {}, std.sort.asc(usize));
-    return cuts;
+/// The reference's output for `src` in `Unit`s, with the byte order mark
+/// rules applied to its start.
+fn wantDecoded(
+    comptime Unit: type,
+    arena: Allocator,
+    ref: *const Reference,
+    enc_in: Encoding,
+    options: Decoder.Options,
+    src: []const u8,
+) !Converted(Unit) {
+    var enc = enc_in;
+    var skip: usize = 0;
+    for (encoding.bom_encodings, [_][]const u8{ "\xEF\xBB\xBF", "\xFE\xFF", "\xFF\xFE" }) |e, mark| {
+        if (options.bom == .keep or (options.bom == .remove and e != enc_in)) continue;
+        if (!std.mem.startsWith(u8, src, mark)) continue;
+        enc = e;
+        skip = mark.len;
+    }
+    var events: std.ArrayList(reference.Event) = .empty;
+    try ref.decode(arena, enc, src[skip..], &events);
+    var units: std.ArrayList(Unit) = .empty;
+    var errors: std.ArrayList(Mark) = .empty;
+    for (events.items) |e| {
+        if (e.cp == null and options.mode == .fatal) {
+            try errors.append(arena, .{ .in = skip + e.read, .out = units.items.len });
+        } else try appendUnits(Unit, arena, &units, e.cp orelse 0xFFFD);
+    }
+    return .{ .units = units.items, .errors = errors.items };
 }
 
-fn everyOffset(gpa: std.mem.Allocator, len: usize) ![]usize {
-    const cuts = try gpa.alloc(usize, len);
-    for (cuts, 0..) |*c, i| c.* = i;
-    return cuts;
-}
-
-/// How hard a check works: `splits` random splits, and every two-way split
-/// of inputs up to `exhaustive` bytes.
-pub const Effort = struct {
-    splits: usize = 4,
-    exhaustive: usize = 64,
-};
-
-/// The decoder properties for `enc` on `src`, in both modes, both
-/// outputs, and the byte order mark options.
-pub fn checkDecoder(
-    gpa: std.mem.Allocator,
-    rng: std.Random,
+/// `enc`'s decoder on `src`, in both modes and to both outputs, with each
+/// byte order mark option.
+fn checkDecoder(
+    arena: Allocator,
+    ref: *const Reference,
     enc: Encoding,
     src: []const u8,
-    effort: Effort,
+    seed: u64,
 ) Error!void {
-    for ([_]Decoder.Mode{ .replacement, .fatal }) |mode| {
+    var prng: std.Random.DefaultPrng = .init(seed);
+    const rng = prng.random();
+    inline for (.{ u8, u16 }) |Unit| for ([_]Decoder.Mode{ .replacement, .fatal }) |mode| {
         for ([_]Decoder.Bom{ .sniff, .keep, .remove }) |bom| {
             const options: Decoder.Options = .{ .mode = mode, .bom = bom };
-            const ref8 = try decode(u8, gpa, enc, options, src, &.{}, 0);
-            defer freeDecoded(gpa, ref8);
-            if (!std.unicode.utf8ValidateSlice(ref8.units)) {
-                return fail("{s} {t} {t}: UTF-8 output is ill-formed", .{ enc.name(), mode, bom });
-            }
-            const ref16 = try decode(u16, gpa, enc, options, src, &.{}, 0);
-            defer freeDecoded(gpa, ref16);
-            if (!wellFormedUtf16(ref16.units)) return fail(
-                "{s} {t} {t}: UTF-16 output is ill-formed",
-                .{ enc.name(), mode, bom },
-            );
-            // The two outputs are the same text.
-            const as16 = std.unicode.utf8ToUtf16LeAlloc(gpa, ref8.units) catch return fail(
-                "{s}: UTF-8 output does not convert",
-                .{enc.name()},
-            );
-            defer gpa.free(as16);
-            for (as16) |*u| u.* = std.mem.littleToNative(u16, u.*);
-            if (!std.mem.eql(u16, as16, ref16.units)) return fail(
-                "{s} {t} {t}: UTF-8 and UTF-16 outputs differ on {d} bytes",
-                .{ enc.name(), mode, bom, src.len },
-            );
-            if (ref8.errors.len != ref16.errors.len) return fail(
-                "{s} {t} {t}: UTF-8 and UTF-16 error counts differ",
-                .{ enc.name(), mode, bom },
-            );
-            for (ref8.errors, ref16.errors) |a, b| {
-                if (a.in != b.in) return fail(
-                    "{s} {t} {t}: UTF-8 and UTF-16 errors at different offsets",
-                    .{ enc.name(), mode, bom },
-                );
-            }
-
-            // Splits and short buffers. The byte order mark options matter
-            // at the start only, so most of the work is on one of them.
-            const full = bom == .sniff;
-            var variants: std.ArrayList(struct { cuts: []usize, room8: usize, room16: usize }) = .empty;
-            defer {
-                for (variants.items) |v| gpa.free(v.cuts);
-                variants.deinit(gpa);
-            }
-            try variants.append(gpa, .{ .cuts = try gpa.alloc(usize, 0), .room8 = 4, .room16 = 2 });
-            try variants.append(gpa, .{ .cuts = try everyOffset(gpa, src.len), .room8 = 0, .room16 = 0 });
-            if (full) {
-                try variants.append(gpa, .{ .cuts = try everyOffset(gpa, src.len), .room8 = 4, .room16 = 2 });
-                if (src.len <= effort.exhaustive) {
-                    for (0..src.len + 1) |cut| {
-                        const c = try gpa.alloc(usize, 1);
-                        c[0] = cut;
-                        try variants.append(gpa, .{ .cuts = c, .room8 = 0, .room16 = 0 });
-                    }
-                }
-                for (0..effort.splits) |_| {
-                    const n = rng.uintAtMost(usize, @min(src.len, 16));
-                    try variants.append(gpa, .{
-                        .cuts = try randomCuts(gpa, rng, src.len, n),
-                        .room8 = if (rng.boolean()) 0 else 4 + rng.uintLessThan(usize, 64),
-                        .room16 = if (rng.boolean()) 0 else 2 + rng.uintLessThan(usize, 32),
-                    });
-                }
-            }
-            for (variants.items) |v| {
-                const got8 = try decode(u8, gpa, enc, options, src, v.cuts, v.room8);
-                defer freeDecoded(gpa, got8);
-                if (!std.mem.eql(u8, got8.units, ref8.units) or !sameMarks(got8.errors, ref8.errors))
-                    return fail(
-                        "{s} {t} {t}: UTF-8 output differs with cuts {any} and room {d}",
-                        .{ enc.name(), mode, bom, v.cuts, v.room8 },
-                    );
-                const got16 = try decode(u16, gpa, enc, options, src, v.cuts, v.room16);
-                defer freeDecoded(gpa, got16);
-                if (!std.mem.eql(u16, got16.units, ref16.units) or !sameMarks(got16.errors, ref16.errors))
-                    return fail(
-                        "{s} {t} {t}: UTF-16 output differs with cuts {any} and room {d}",
-                        .{ enc.name(), mode, bom, v.cuts, v.room16 },
-                    );
-            }
+            const init: Decoder = .init(enc, options);
+            const want = try wantDecoded(Unit, arena, ref, enc, options, src);
+            try check(u8, Unit, arena, init, src, .{}, want);
+            // The options differ at the start only.
+            if (bom != .sniff and src.len > 8) continue;
+            try check(u8, Unit, arena, init, src, try .everyUnit(arena, src.len, 4 / @sizeOf(Unit)), want);
+            if (src.len <= 24) for (0..src.len + 1) |cut| {
+                try check(u8, Unit, arena, init, src, .{ .cuts = &.{cut} }, want);
+            };
+            for (0..4) |_| try check(u8, Unit, arena, init, src, try .random(arena, rng, src.len), want);
         }
-    }
+    };
 }
 
-/// What a whole stream encodes to: the bytes, and in fatal mode each
-/// unmappable character.
-pub const Encoded = struct {
-    bytes: []u8,
-    unmappable: []u21,
-};
-
-/// Encodes `src`, UTF-8 or UTF-16 units, in chunks ending at each of
-/// `cuts`, into buffers of `room` bytes (0: what `maxLenFrom*` says).
-pub fn encode(
+/// The scalar values an encoder reads from `src`, ill-formed parts as
+/// U+FFFD, and the offset in `src` after each.
+fn scalarsOf(
     comptime Unit: type,
-    gpa: std.mem.Allocator,
-    enc: Encoding,
-    mode: Encoder.Mode,
+    arena: Allocator,
+    ref: *const Reference,
     src: []const Unit,
-    cuts: []const usize,
-    room: usize,
-) Error!Encoded {
-    var e: Encoder = .init(enc, .{ .mode = mode });
-    var bytes: std.ArrayList(u8) = .empty;
-    var unmappable: std.ArrayList(u21) = .empty;
-    var buf: []u8 = &.{};
-    defer gpa.free(buf);
-    var start: usize = 0;
-    var k: usize = 0;
-    while (true) {
-        const end = if (k < cuts.len) cuts[k] else src.len;
-        k += 1;
-        const last = k > cuts.len;
-        var chunk = src[start..end];
-        var stalls: usize = 0;
-        while (true) {
-            const max = if (Unit == u8) e.maxLenFromUtf8(chunk.len) else e.maxLenFromUtf16(chunk.len);
-            const cap = if (room != 0) room else max orelse
-                return fail("{s}: encoder max length overflows", .{enc.name()});
-            if (buf.len < cap) {
-                gpa.free(buf);
-                buf = try gpa.alloc(u8, cap);
-            }
-            const r = if (Unit == u8)
-                e.encodeFromUtf8(chunk, buf[0..cap], last)
-            else
-                e.encodeFromUtf16(chunk, buf[0..cap], last);
-            if (r.read > chunk.len or r.written > cap) return fail(
-                "{s}: encoder read {d} of {d}, wrote {d} of {d}",
-                .{ enc.name(), r.read, chunk.len, r.written, cap },
-            );
-            try bytes.appendSlice(gpa, buf[0..r.written]);
-            chunk = chunk[r.read..];
-            switch (r.status) {
-                .input_empty => {
-                    if (chunk.len != 0) return fail(
-                        "{s}: encoder input_empty with {d} units unread",
-                        .{ enc.name(), chunk.len },
-                    );
-                    break;
-                },
-                .output_full => {
-                    if (room == 0) return fail("{s}: encoder output_full in a buffer of the max length", .{enc.name()});
-                    if (r.read == 0 and r.written == 0) {
-                        stalls += 1;
-                        if (stalls > 2) return fail(
-                            "{s}: encoder makes no progress with {d} bytes of room",
-                            .{ enc.name(), room },
-                        );
-                    } else stalls = 0;
-                },
-                .unmappable => {
-                    if (mode != .fatal) return fail("{s}: unmappable in html mode", .{enc.name()});
-                    try unmappable.append(gpa, r.unmappable);
-                },
-            }
+) !struct { []u21, []usize } {
+    var cps: std.ArrayList(u21) = .empty;
+    var ends: std.ArrayList(usize) = .empty;
+    if (Unit == u8) {
+        var events: std.ArrayList(reference.Event) = .empty;
+        try ref.decode(arena, .utf_8, src, &events);
+        for (events.items) |e| {
+            try cps.append(arena, e.cp orelse 0xFFFD);
+            try ends.append(arena, e.read);
         }
-        start = end;
-        if (last) break;
+        return .{ cps.items, ends.items };
     }
-    return .{ .bytes = try bytes.toOwnedSlice(gpa), .unmappable = try unmappable.toOwnedSlice(gpa) };
+    // The standard's "convert" of a string to scalar values.
+    var i: usize = 0;
+    while (i < src.len) {
+        const pair = i + 1 < src.len and std.unicode.utf16IsHighSurrogate(src[i]) and
+            std.unicode.utf16IsLowSurrogate(src[i + 1]);
+        const surrogate = src[i] & 0xF800 == 0xD800;
+        try cps.append(arena, if (pair)
+            std.unicode.utf16DecodeSurrogatePair(src[i..][0..2]) catch unreachable
+        else if (surrogate) 0xFFFD else src[i]);
+        i += if (pair) 2 else 1;
+        try ends.append(arena, i);
+    }
+    return .{ cps.items, ends.items };
 }
 
-fn freeEncoded(gpa: std.mem.Allocator, e: Encoded) void {
-    gpa.free(e.bytes);
-    gpa.free(e.unmappable);
-}
-
-/// The encoder properties for `enc` on the same text as UTF-8 (`text8`)
-/// and UTF-16 (`text16`), each with the same ill-formed parts in it.
-pub fn checkEncoder(
-    gpa: std.mem.Allocator,
-    rng: std.Random,
+/// `enc`'s encoder on `src`, in both modes.
+fn checkEncoder(
+    comptime Unit: type,
+    arena: Allocator,
+    ref: *const Reference,
     enc: Encoding,
-    text8: []const u8,
-    text16: []const u16,
-    effort: Effort,
+    src: []const Unit,
+    /// For the calls besides one with all of `src`; null for none.
+    seed: ?u64,
 ) Error!void {
+    var prng: std.Random.DefaultPrng = .init(seed orelse 0);
+    const rng = prng.random();
+    const cps, const ends = try scalarsOf(Unit, arena, ref, src);
     for ([_]Encoder.Mode{ .html, .fatal }) |mode| {
-        const ref8 = try encode(u8, gpa, enc, mode, text8, &.{}, 0);
-        defer freeEncoded(gpa, ref8);
-        const ref16 = try encode(u16, gpa, enc, mode, text16, &.{}, 0);
-        defer freeEncoded(gpa, ref16);
-        if (!std.mem.eql(u8, ref8.bytes, ref16.bytes) or !std.mem.eql(u21, ref8.unmappable, ref16.unmappable))
-            return fail("{s} {t}: encoding from UTF-8 and from UTF-16 differ", .{ enc.name(), mode });
-        inline for (.{ u8, u16 }) |Unit| {
-            const text = if (Unit == u8) text8 else text16;
-            const ref = if (Unit == u8) ref8 else ref16;
-            var variants: std.ArrayList(struct { cuts: []usize, room: usize }) = .empty;
-            defer {
-                for (variants.items) |v| gpa.free(v.cuts);
-                variants.deinit(gpa);
-            }
-            try variants.append(gpa, .{ .cuts = try gpa.alloc(usize, 0), .room = encoding.max_ncr_len });
-            try variants.append(gpa, .{ .cuts = try everyOffset(gpa, text.len), .room = 0 });
-            try variants.append(gpa, .{ .cuts = try everyOffset(gpa, text.len), .room = encoding.max_ncr_len });
-            if (text.len <= effort.exhaustive) {
-                for (0..text.len + 1) |cut| {
-                    const c = try gpa.alloc(usize, 1);
-                    c[0] = cut;
-                    try variants.append(gpa, .{ .cuts = c, .room = 0 });
-                }
-            }
-            for (0..effort.splits) |_| {
-                const n = rng.uintAtMost(usize, @min(text.len, 16));
-                try variants.append(gpa, .{
-                    .cuts = try randomCuts(gpa, rng, text.len, n),
-                    .room = if (rng.boolean()) 0 else encoding.max_ncr_len + rng.uintLessThan(usize, 64),
-                });
-            }
-            for (variants.items) |v| {
-                const got = try encode(Unit, gpa, enc, mode, text, v.cuts, v.room);
-                defer freeEncoded(gpa, got);
-                if (!std.mem.eql(u8, got.bytes, ref.bytes) or !std.mem.eql(u21, got.unmappable, ref.unmappable))
-                    return fail(
-                        "{s} {t}: encoding from {s} differs with cuts {any} and room {d}",
-                        .{ enc.name(), mode, if (Unit == u8) "UTF-8" else "UTF-16", v.cuts, v.room },
-                    );
-            }
-        }
+        var bytes: std.ArrayList(u8) = .empty;
+        var unmappable: std.ArrayList(reference.Unmappable) = .empty;
+        try ref.encode(arena, enc, cps, if (mode == .html) .html else .fatal, &bytes, &unmappable);
+        const errors = try arena.alloc(Mark, unmappable.items.len);
+        for (errors, unmappable.items) |*e, u| e.* = .{ .in = ends[u.read - 1], .out = u.written, .cp = u.cp };
+        const want: Converted(u8) = .{ .units = bytes.items, .errors = errors };
+        const init: Encoder = .init(enc, .{ .mode = mode });
+        try check(Unit, u8, arena, init, src, .{}, want);
+        if (seed == null) continue;
+        try check(Unit, u8, arena, init, src, try .everyUnit(arena, src.len, encoding.max_ncr_len), want);
+        if (src.len <= 24) for (0..src.len + 1) |cut| {
+            try check(Unit, u8, arena, init, src, .{ .cuts = &.{cut} }, want);
+        };
+        for (0..4) |_| try check(Unit, u8, arena, init, src, try .random(arena, rng, src.len), want);
     }
 }
 
 // Inputs.
 
-/// Bytes for a decoder: random, mostly ASCII with high bytes among it, the
-/// bytes of real characters in UTF-8 or UTF-16 with errors among them,
-/// runs that cross SIMD blocks, and byte order marks in front.
-pub fn decoderInput(gpa: std.mem.Allocator, rng: std.Random, max_len: usize) ![]u8 {
-    // Mostly short, sometimes up to the limit.
-    const len = rng.uintAtMost(usize, if (rng.uintLessThan(u8, 4) == 0) max_len else @min(max_len, 80));
-    var out: std.ArrayList(u8) = .empty;
-    switch (rng.uintLessThan(u8, 6)) {
-        0 => try out.appendSlice(gpa, "\xEF\xBB\xBF"),
-        1 => try out.appendSlice(gpa, if (rng.boolean()) "\xFE\xFF" else "\xFF\xFE"),
-        2 => try out.appendSlice(
-            gpa,
-            ([_][]const u8{ "\xEF", "\xEF\xBB", "\xFE", "\xFF" })[rng.uintLessThan(usize, 4)],
-        ),
-        else => {},
-    }
-    const style = rng.uintLessThan(u8, 5);
-    while (out.items.len < len) {
-        switch (style) {
-            0 => try out.append(gpa, rng.int(u8)),
-            1 => {
-                // ASCII runs, long enough to cross the SIMD blocks.
-                const run = rng.uintLessThan(usize, 80);
-                for (0..run) |_| try out.append(gpa, 0x20 + rng.uintLessThan(u8, 0x5F));
-                try out.append(gpa, 0x80 | rng.int(u8));
-            },
-            2 => {
-                // UTF-8: characters, sometimes cut short or broken.
-                var buf: [4]u8 = undefined;
-                const cp = randomScalar(rng);
-                const n = std.unicode.utf8Encode(cp, &buf) catch unreachable;
-                const keep = if (rng.uintLessThan(u8, 8) == 0) rng.uintAtMost(usize, n) else n;
-                try out.appendSlice(gpa, buf[0..keep]);
-                if (rng.uintLessThan(u8, 16) == 0) try out.append(gpa, rng.int(u8));
-            },
-            3 => {
-                // UTF-16 code units in either byte order, with surrogates.
-                const u: u16 = switch (rng.uintLessThan(u8, 4)) {
-                    0 => 0xD800 + rng.uintLessThan(u16, 0x800),
-                    1 => rng.uintLessThan(u16, 0x80),
-                    else => rng.int(u16),
-                };
-                var b: [2]u8 = undefined;
-                std.mem.writeInt(u16, &b, u, if (rng.boolean()) .little else .big);
-                try out.appendSlice(gpa, &b);
-            },
-            else => {
-                // Bytes from a small alphabet: lead bytes, trail bytes,
-                // ASCII, and the bytes that end sequences.
-                const alphabet = [_]u8{
-                    0x00, 0x41, 0x7F, 0x80, 0xA0, 0xBF, 0xC2, 0xDF, 0xE0, 0xED, 0xEF,
-                    0xF0, 0xF4, 0xFE, 0xFF, 0x1B, 0x8E, 0x8F, 0xA1, 0xFD, 0x40, 0x5C,
-                };
-                try out.append(gpa, alphabet[rng.uintLessThan(usize, alphabet.len)]);
-            },
-        }
-    }
-    return out.toOwnedSlice(gpa);
-}
-
-/// A scalar value, weighted toward the ranges encoders care about: ASCII,
-/// Latin, the BMP, the private use areas, and the supplementary planes.
-pub fn randomScalar(rng: std.Random) u21 {
+/// A scalar value: ASCII, one of `known`, or from the ranges encoders care
+/// about.
+fn randomScalar(rng: std.Random, known: []const u21) u21 {
     while (true) {
-        const cp: u21 = switch (rng.uintLessThan(u8, 8)) {
+        const cp: u21 = switch (rng.uintLessThan(u8, 10)) {
             0, 1 => rng.uintLessThan(u21, 0x80),
             2 => 0x80 + rng.uintLessThan(u21, 0x780),
             3 => 0x2000 + rng.uintLessThan(u21, 0x600),
             4 => 0xF700 + rng.uintLessThan(u21, 0x900),
             5 => 0x10000 + rng.uintLessThan(u21, 0x100000),
-            else => rng.uintLessThan(u21, 0x10000),
+            6 => rng.uintLessThan(u21, 0x10000),
+            else => if (known.len != 0) known[rng.uintLessThan(usize, known.len)] else rng.uintLessThan(u21, 0x10000),
         };
         if (cp < 0xD800 or cp > 0xDFFF) return cp;
     }
 }
 
-/// The same text as UTF-8 and as UTF-16, scalar values with ill-formed
-/// parts among them, each of which reads as one U+FFFD in both: a stray
-/// byte or a cut-off sequence in UTF-8, an unpaired surrogate in UTF-16.
-pub const Text = struct { utf8: []u8, utf16: []u16 };
-
-pub fn encoderInput(gpa: std.mem.Allocator, rng: std.Random, max_chars: usize) !Text {
-    var t8: std.ArrayList(u8) = .empty;
-    var t16: std.ArrayList(u16) = .empty;
-    const n = rng.uintAtMost(usize, if (rng.uintLessThan(u8, 4) == 0) max_chars else @min(max_chars, 40));
-    const supported = blk: {
-        // Mostly characters the encoding could have: a narrow range.
-        const base = randomScalar(rng);
-        break :blk base;
-    };
-    for (0..n) |_| {
-        switch (rng.uintLessThan(u8, 12)) {
-            0 => {
-                // An ill-formed part, then ASCII so it cannot run on.
-                const pieces = [_][]const u8{
-                    "\x80", "\xBF", "\xC0", "\xC1", "\xF5", "\xFF", "\xE2\x82", "\xF0\x9F\x98", "\xED", "\xE0",
-                };
-                try t8.appendSlice(gpa, pieces[rng.uintLessThan(usize, pieces.len)]);
-                try t8.append(gpa, 'x');
-                try t16.append(gpa, 0xD800 + rng.uintLessThan(u16, 0x800));
-                try t16.append(gpa, 'x');
-            },
-            1, 2, 3 => try appendScalar(gpa, &t8, &t16, rng.uintLessThan(u21, 0x80)),
-            4, 5 => {
-                const near = supported +% rng.uintLessThan(u21, 64);
-                try appendScalar(
-                    gpa,
-                    &t8,
-                    &t16,
-                    if (near > 0x10FFFF or (near >= 0xD800 and near <= 0xDFFF)) 'y' else near,
-                );
-            },
-            else => try appendScalar(gpa, &t8, &t16, randomScalar(rng)),
-        }
-    }
-    return .{ .utf8 = try t8.toOwnedSlice(gpa), .utf16 = try t16.toOwnedSlice(gpa) };
+/// Mostly short, sometimes up to `max`.
+fn randomLen(rng: std.Random, max: usize) usize {
+    return rng.uintAtMost(usize, if (rng.uintLessThan(u8, 4) == 0) max else @min(max, 80));
 }
 
-fn appendScalar(gpa: std.mem.Allocator, t8: *std.ArrayList(u8), t16: *std.ArrayList(u16), cp: u21) !void {
-    var buf: [4]u8 = undefined;
-    const n = std.unicode.utf8Encode(cp, &buf) catch unreachable;
-    try t8.appendSlice(gpa, buf[0..n]);
-    if (cp < 0x10000) {
-        try t16.append(gpa, @intCast(cp));
-    } else {
-        const v = cp - 0x10000;
-        try t16.append(gpa, @intCast(0xD800 | (v >> 10)));
-        try t16.append(gpa, @intCast(0xDC00 | (v & 0x3FF)));
+/// Text for an encoder, or for a decoder once encoded: runs of ASCII and
+/// of the encoding's characters, among any others.
+fn randomText(arena: Allocator, rng: std.Random, known: []const u21, max: usize) ![]u21 {
+    var cps: std.ArrayList(u21) = .empty;
+    const len = randomLen(rng, max);
+    while (cps.items.len < len) switch (rng.uintLessThan(u8, 4)) {
+        0 => try cps.append(arena, randomScalar(rng, known)),
+        1 => for (0..rng.uintLessThan(usize, 40)) |_| try cps.append(arena, 0x20 + rng.uintLessThan(u21, 0x5F)),
+        else => if (known.len != 0) for (0..rng.uintLessThan(usize, 40)) |_| {
+            try cps.append(arena, known[rng.uintLessThan(usize, known.len)]);
+        },
+    };
+    return cps.items;
+}
+
+/// Bytes for `enc`'s decoder: random, ASCII runs that cross SIMD blocks,
+/// UTF-8, UTF-16, the bytes that start and end sequences, or text in `enc`,
+/// with byte order marks in front and bytes changed.
+pub fn decoderInput(arena: Allocator, rng: std.Random, ref: *const Reference, enc: Encoding, max: usize) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    const marks = [_][]const u8{ "\xEF\xBB\xBF", "\xFE\xFF", "\xFF\xFE", "\xEF", "\xEF\xBB", "\xFE", "\xFF" };
+    if (rng.uintLessThan(u8, 4) == 0) try out.appendSlice(arena, marks[rng.uintLessThan(usize, marks.len)]);
+    const known = ref.repertoire(enc);
+    const style = rng.uintLessThan(u8, 8);
+    const len = randomLen(rng, max);
+    while (out.items.len < len) switch (style) {
+        0 => try out.append(arena, rng.int(u8)),
+        1 => {
+            for (0..rng.uintLessThan(usize, 80)) |_| try out.append(arena, 0x20 + rng.uintLessThan(u8, 0x5F));
+            try out.append(arena, 0x80 | rng.int(u8));
+        },
+        2 => try appendUnits(u8, arena, &out, randomScalar(rng, known)),
+        3 => {
+            const u: u16 = switch (rng.uintLessThan(u8, 4)) {
+                0 => 0xD800 + rng.uintLessThan(u16, 0x800),
+                1 => rng.uintLessThan(u16, 0x80),
+                else => rng.int(u16),
+            };
+            var pair: [2]u8 = undefined;
+            std.mem.writeInt(u16, &pair, u, if (rng.boolean()) .little else .big);
+            try out.appendSlice(arena, &pair);
+        },
+        4 => {
+            const alphabet = "\x00\x0E\x1B\x1B$$(()BJI@0A~\x7F\x80\x81\x8E\x8F\xA0\xA1" ++
+                "\xBF\xC2\xDF\xE0\xED\xEF\xF0\xF4\xFC\xFD\xFE\xFF";
+            try out.append(arena, alphabet[rng.uintLessThan(usize, alphabet.len)]);
+        },
+        else => {
+            const text = try randomText(arena, rng, known, max / 2);
+            if (enc == .utf_16be or enc == .utf_16le) {
+                var units: std.ArrayList(u16) = .empty;
+                for (text) |cp| try appendUnits(u16, arena, &units, cp);
+                for (units.items) |*u| u.* = std.mem.nativeTo(u16, u.*, if (enc == .utf_16be) .big else .little);
+                try out.appendSlice(arena, std.mem.sliceAsBytes(units.items));
+            } else {
+                var unmappable: std.ArrayList(reference.Unmappable) = .empty;
+                try ref.encode(arena, enc, text, .html, &out, &unmappable);
+            }
+            break;
+        },
+    };
+    if (rng.boolean() and out.items.len != 0) for (0..rng.uintLessThan(usize, 4)) |_| {
+        const at = rng.uintLessThan(usize, out.items.len);
+        if (rng.boolean() and out.items.len > 1) _ = out.orderedRemove(at) else out.items[at] = rng.int(u8);
+    };
+    return out.items;
+}
+
+/// Text for `enc`'s encoder as UTF-8 or UTF-16, some of it ill-formed.
+pub fn encoderInput(
+    comptime Unit: type,
+    arena: Allocator,
+    rng: std.Random,
+    ref: *const Reference,
+    enc: Encoding,
+    max: usize,
+) ![]Unit {
+    var out: std.ArrayList(Unit) = .empty;
+    const broken = rng.boolean();
+    for (try randomText(arena, rng, ref.repertoire(enc), max)) |cp| {
+        try appendUnits(Unit, arena, &out, cp);
+        if (!broken or rng.uintLessThan(u8, 12) != 0) continue;
+        if (Unit == u16) {
+            try out.append(arena, 0xD800 + rng.uintLessThan(u16, 0x800));
+        } else if (rng.boolean()) {
+            try out.append(arena, 0x80 | rng.int(u8));
+        } else _ = out.pop();
     }
+    return out.items;
+}
+
+/// Runs `checkInput` on `src`; if it fails, prints the shortest input
+/// found that still does, by leaving out runs of it.
+fn shrinking(
+    comptime Unit: type,
+    src: []const Unit,
+    context: anytype,
+    comptime checkInput: fn (@TypeOf(context), []const Unit) Error!void,
+) Error!void {
+    const err = if (checkInput(context, src)) return else |e| e;
+    quiet = true;
+    defer quiet = false;
+    const best = try testing.allocator.dupe(Unit, src);
+    defer testing.allocator.free(best);
+    const smaller = try testing.allocator.alloc(Unit, src.len);
+    defer testing.allocator.free(smaller);
+    var len = best.len;
+    var run = len;
+    while (run > 0) : (run /= 2) {
+        var at: usize = 0;
+        while (at + run <= len) {
+            @memcpy(smaller[0..at], best[0..at]);
+            @memcpy(smaller[at .. len - run], best[at + run .. len]);
+            if (checkInput(context, smaller[0 .. len - run])) {
+                at += run;
+            } else |_| {
+                len -= run;
+                @memcpy(best[0..len], smaller[0..len]);
+            }
+        }
+    }
+    quiet = false;
+    std.debug.print("shrunk from {d} to {d} units: {x}\n", .{ src.len, len, bytesOf(best[0..len]) });
+    return if (checkInput(context, best[0..len])) err else |e| e;
+}
+
+/// What the generated tests share: the reference, memory for one case at a
+/// time, and random numbers from the test seed.
+pub const Fixture = struct {
+    ref: Reference,
+    arena: std.heap.ArenaAllocator,
+    prng: std.Random.DefaultPrng,
+
+    pub fn init() !Fixture {
+        return .{
+            .ref = try .init(std.heap.page_allocator),
+            .arena = .init(std.heap.page_allocator),
+            .prng = .init(testing.random_seed),
+        };
+    }
+
+    pub fn deinit(f: *Fixture) void {
+        f.arena.deinit();
+        f.ref.deinit();
+        f.* = undefined;
+    }
+
+    /// The next case's memory; the last case's is gone.
+    pub fn next(f: *Fixture) Allocator {
+        _ = f.arena.reset(.retain_capacity);
+        return f.arena.allocator();
+    }
+};
+
+/// An encoding whose sequences are longer than one byte.
+pub fn multiByte(enc: Encoding) bool {
+    return switch (enc) {
+        .utf_8, .utf_16be, .utf_16le, .gbk, .gb18030, .big5, .euc_jp, .iso_2022_jp, .shift_jis, .euc_kr => true,
+        else => false,
+    };
+}
+
+test "decoders on generated input" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const rng = f.prng.random();
+    const DecoderCase = struct {
+        ref: *const Reference,
+        enc: Encoding,
+        seed: u64,
+
+        const Self = @This();
+        fn run(c: Self, src: []const u8) Error!void {
+            var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+            defer arena.deinit();
+            return checkDecoder(arena.allocator(), c.ref, c.enc, src, c.seed);
+        }
+    };
+    for (encoding.implemented) |enc| for (0..if (multiByte(enc)) 60 else 12) |_| {
+        const src = try decoderInput(f.next(), rng, &f.ref, enc, 700);
+        try shrinking(u8, src, DecoderCase{ .ref = &f.ref, .enc = enc, .seed = rng.int(u64) }, DecoderCase.run);
+    };
+}
+
+test "encoders on generated input" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const rng = f.prng.random();
+    for (encoding.implemented) |enc| if (enc.outputEncoding() == enc) inline for (.{ u8, u16 }) |Unit| {
+        const EncoderCase = struct {
+            ref: *const Reference,
+            enc: Encoding,
+            seed: u64,
+
+            const Self = @This();
+            fn run(c: Self, src: []const Unit) Error!void {
+                var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+                defer arena.deinit();
+                return checkEncoder(Unit, arena.allocator(), c.ref, c.enc, src, c.seed);
+            }
+        };
+        for (0..if (multiByte(enc)) 60 else 12) |_| {
+            const src = try encoderInput(Unit, f.next(), rng, &f.ref, enc, 400);
+            const case: EncoderCase = .{ .ref = &f.ref, .enc = enc, .seed = rng.int(u64) };
+            try shrinking(Unit, src, case, EncoderCase.run);
+        }
+    };
+}
+
+/// Every byte from 0x80 before every byte, then every run of four of the
+/// bytes that build longer sequences.
+pub fn sequences(arena: Allocator) ![]u8 {
+    var src: std.ArrayList(u8) = .empty;
+    for (0x80..0x100) |a| for (0..0x100) |b| try src.appendSlice(arena, &.{ @intCast(a), @intCast(b), '\n' });
+    const alphabet = "\n\x1B$(0B\x81\x8F\xA1\xA2\xE0\xED\xF4\xFF";
+    for (alphabet) |a| for (alphabet) |b| for (alphabet) |c| for (alphabet) |d| {
+        try src.appendSlice(arena, &.{ a, b, c, d });
+    };
+    return src.items;
+}
+
+test "decoders on every byte pair and the short runs that build sequences" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const arena = f.next();
+    const src = try sequences(arena);
+    for (encoding.implemented) |enc| if (multiByte(enc)) try checkOneCall(arena, &f.ref, enc, src);
+}
+
+/// One call of `enc`'s decoder to each output, in one mode each.
+fn checkOneCall(gpa: Allocator, ref: *const Reference, enc: Encoding, src: []const u8) Error!void {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    inline for (.{ u8, u16 }, .{ .replacement, .fatal }) |Unit, mode| {
+        const options: Decoder.Options = .{ .mode = mode, .bom = .keep };
+        const want = try wantDecoded(Unit, arena, ref, enc, options, src);
+        try check(u8, Unit, arena, Decoder.init(enc, options), src, .{}, want);
+    }
+}
+
+test "one byte among ASCII, and one ASCII byte among others, at every offset of the SIMD blocks" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    // The controls are errors in ISO-2022-JP alone.
+    const fills = [_][2]u8{
+        .{ 'a', 0x00 }, .{ 'a', 0x0E }, .{ 'a', 0x0F }, .{ 'a', 0x1B },
+        .{ 'a', 0x80 }, .{ 'a', 0xE9 }, .{ 0xE9, 'a' }, .{ 0xE9, 0xFF },
+    };
+    for (encoding.implemented) |enc| for (fills) |fill| {
+        if (fill[1] < 0x20 and enc != .iso_2022_jp) continue;
+        var buf: [67]u8 = undefined;
+        for ([_]usize{ 17, 67 }) |len| for (0..len) |at| {
+            @memset(&buf, fill[0]);
+            buf[at] = fill[1];
+            try checkOneCall(f.next(), &f.ref, enc, buf[0..len]);
+            if (enc.outputEncoding() != enc or len != 67) continue;
+            try checkEncoder(u8, f.next(), &f.ref, enc, buf[0..len], null);
+            var wide: [67]u16 = undefined;
+            for (buf, &wide) |b, *u| u.* = b;
+            try checkEncoder(u16, f.next(), &f.ref, enc, wide[0..len], null);
+        };
+    };
+}
+
+test "every character of an encoding, and those a bit away" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    for (encoding.implemented) |enc| if (enc.outputEncoding() == enc) {
+        const arena = f.next();
+        // A single-byte encoder compares or subtracts, so a mistake that
+        // confuses two code points shows on two that differ in one bit.
+        const known = f.ref.repertoire(enc);
+        const flips: u5 = if (multiByte(enc)) 1 else 21;
+        inline for (.{ u8, u16 }) |Unit| {
+            var text: std.ArrayList(Unit) = .empty;
+            for (known) |cp| {
+                try appendUnits(Unit, arena, &text, cp);
+                for (0..flips) |bit| {
+                    const near = cp ^ @as(u21, 1) << @intCast(bit);
+                    if (near > 0x10FFFF or near & 0x1FF800 == 0xD800) continue;
+                    try appendUnits(Unit, arena, &text, near);
+                }
+            }
+            try checkEncoder(Unit, arena, &f.ref, enc, text.items, null);
+        }
+    };
 }

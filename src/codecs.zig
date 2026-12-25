@@ -23,7 +23,7 @@
 //!             mode: EncoderMode) ?usize;
 //!     };
 //!
-//! docs/slop/adding-an-encoding.md has the rest of the contract.
+//! docs/slop/codecs.md has the rest of the contract.
 
 const std = @import("std");
 

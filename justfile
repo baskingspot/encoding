@@ -8,31 +8,40 @@ zig_dirs := "src gen test bench/zig build.zig build.zig.zon bench/build.zig benc
 default:
     @just --list
 
-[doc("Unit tests, the table checks against the vendored indexes, and the streaming checks, in Debug and ReleaseSafe")]
+[doc("Every test, built in Debug by bs, our Zig compiler")]
 [group("test")]
 test:
-    zig build test --summary all
-    zig build test -Doptimize=ReleaseSafe --summary all
+    bs build test
 
-[doc("The tests on big-endian s390x under qemu: the exhaustive single-byte index test takes about 24 minutes there, past testingx's 10-minute default, so it gets 45")]
+# single_byte.zig picks its block lookup from the CPU at compile time, and
+# only with LLVM: baseline has none, v2 SSSE3, v3 AVX2, v4 AVX-512.
+[doc("Every test built by zig: with its own Debug backend, then with LLVM for each x86-64 level this machine runs")]
+[group("test")]
+test-zig:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    zig build test
+    cpus="x86_64 x86_64_v2 x86_64_v3"
+    if grep -q avx512bw /proc/cpuinfo; then cpus+=" x86_64_v4"; else echo "no AVX-512 here: x86_64_v4 not tested"; fi
+    for cpu in $cpus; do
+        echo "== $cpu"
+        zig build test -Dllvm -Dcpu="$cpu" -Ddispatch=false
+    done
+
+[doc("Every test on big-endian s390x under qemu")]
 [group("test")]
 test-big-endian:
-    TESTINGX_TIMEOUT=45m zig build test -Dtarget=s390x-linux-musl -fqemu -Doptimize=ReleaseSafe --summary all
+    zig build test -Dtarget=s390x-linux-musl -fqemu
 
-[doc("The tests on aarch64 under qemu, where single-byte decode looks blocks up with NEON")]
+[doc("Every test on aarch64 under qemu, where single-byte decode looks blocks up with NEON")]
 [group("test")]
 test-aarch64:
-    zig build test -Dtarget=aarch64-linux-musl -fqemu -Doptimize=ReleaseSafe --summary all
-
-[doc("Generate every multi-byte index in every table layout into the cache, and check each against its index in full")]
-[group("test")]
-test-layouts:
-    zig build test-layouts -Doptimize=ReleaseSafe --summary all
+    zig build test -Dllvm -Dtarget=aarch64-linux-musl -fqemu
 
 [doc("The committed tables are what `just gen` writes, and vendor/ matches its checksums")]
 [group("test")]
 check:
-    zig build gen-check
+    bs build gen-check
     cd vendor/whatwg-encoding && sha256sum --quiet --check SHA256SUMS
     cd vendor/wpt && sha256sum --quiet --check SHA256SUMS
     cd vendor/unicode && sha256sum --quiet --check SHA256SUMS
@@ -40,14 +49,14 @@ check:
 [doc("Write the tables under src/tables/ from vendor/ (gen/sources.zig lists them)")]
 [group("test")]
 gen:
-    zig build gen
+    bs build gen
 
 [doc("Lint Zig, Rust, Go, Nix, Markdown, the workflows, and this justfile")]
 [group("lint")]
 lint:
     ziglint
     baskingspot-lint src
-    ziglint fmt --check {{ zig_dirs }} test/oracle/compare.zig
+    ziglint fmt --check {{ zig_dirs }}
     cargo fmt --check --manifest-path test/oracle/rs/Cargo.toml
     cargo fmt --check --manifest-path bench/rust/Cargo.toml
     cargo fmt --check --manifest-path test/detect/rs/Cargo.toml
@@ -70,30 +79,26 @@ fmt:
     oxfmt {{ markdown }}
     just --fmt
 
-# The build mode of the fuzz recipes: ReleaseSafe, so safety checks fire, or
-# Debug for its slower, stricter checks.
-fuzz_mode := "ReleaseSafe"
-
-[doc("Fuzz for SECONDS (default 600) every implemented codec, or TARGET (decode, encode, or all) on ENCODING (a label, or all): no crash, well-formed output, and the same output for any split and buffer. Findings go to zig-out/fuzz/findings/ and fail the recipe")]
-[group("fuzz")]
-fuzz SECONDS="600" TARGET="all" ENCODING="all" *ARGS:
-    zig build fuzz -Doptimize={{ fuzz_mode }}
-    zig-out/bin/fuzz run --seconds {{ SECONDS }} --target {{ TARGET }} --encoding {{ ENCODING }} {{ ARGS }}
-
-[doc("The bounded fuzz run CI does: 60 seconds over every codec")]
-[group("fuzz")]
-fuzz-ci: (fuzz "60")
+[doc("Run the generated tests with new seeds for SECONDS. FILTER picks tests by name. A failure prints its seed: rerun it with `bs build test -Dseed=N`")]
+[group("test")]
+fuzz SECONDS="600" *FILTER:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bs build generated-tests
+    while (( SECONDS < {{ SECONDS }} )); do
+        zig-out/bin/generated-tests --timeout=60s --seed="$SRANDOM" {{ prepend("--filter=", FILTER) }}
+    done
 
 [doc("Build the encoding_rs oracle, test/oracle/rs, with the dev shell's cargo")]
 [group("oracle")]
 oracle-build:
-    cargo build --quiet --release --locked --manifest-path test/oracle/rs/Cargo.toml
+    cargo build --quiet --locked --manifest-path test/oracle/rs/Cargo.toml
 
-[doc("Compare every implemented codec and the label table with encoding_rs: N random inputs per codec (default 2000) plus the exhaustive sets (test/oracle/compare.zig)")]
+[doc("Compare every implemented codec and the label table with encoding_rs: N random inputs per codec (default 2000) plus the exhaustive sets (test/oracle.zig)")]
 [group("oracle")]
 oracle N="2000" SEED="1": oracle-build
-    zig build oracle -Doptimize=ReleaseSafe
-    zig-out/bin/oracle-compare test/oracle/rs/target/release/encoding-oracle --random {{ N }} --seed {{ SEED }}
+    bs build oracle
+    zig-out/bin/oracle-compare test/oracle/rs/target/debug/encoding-oracle --random {{ N }} --seed {{ SEED }}
 
 [doc("Run the web-platform-tests encoding tests under Node against the package built as WebAssembly; fails on a test that does not match test/wpt/expectations.txt")]
 [group("test")]
@@ -302,7 +307,7 @@ bench-rodata: bench-build
 
 [doc("Everything CI runs")]
 [group("ci")]
-ci: test check test-layouts lint fuzz-ci oracle wpt test-big-endian test-aarch64
+ci: test check lint oracle wpt test-zig test-big-endian test-aarch64
 
 # Detection (src/detect.zig, test/detect/README.md). The corpus, its
 # training text, and the test samples go under the gitignored zig-out/detect/.
@@ -393,13 +398,13 @@ detect-corpus-sums:
 [doc("Write src/detect/tables.zig, detection's models, from the corpus's training text (gen/detect/train.zig)")]
 [group("detect")]
 detect-gen: detect-corpus
-    zig build detect-train
+    bs build detect-train
     zig-out/bin/detect-train write
 
 [doc("The committed src/detect/tables.zig is what `just detect-gen` writes from the pinned corpus, which this fetches from Wikipedia on first run")]
 [group("detect")]
 detect-check: detect-corpus
-    zig build detect-train
+    bs build detect-train
     zig-out/bin/detect-train check
 
 # The uchardet arm of the scoring harness.
@@ -430,7 +435,7 @@ detect-score CPU="3": detect-corpus detect-uchardet
 detect-variants NAMES="hybrid pairs unigram max joint split-latin k256 k1024 k2048 c32 c64 k1024-c64": detect-corpus
     #!/usr/bin/env bash
     set -euo pipefail
-    zig build detect-train
+    bs build detect-train
     mkdir -p zig-out/detect/variants zig-out/detect/guesses
     arms=()
     for v in {{ NAMES }}; do

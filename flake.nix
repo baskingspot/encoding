@@ -19,7 +19,12 @@
       ];
 
       perSystem =
-        { pkgs, config, ... }:
+        {
+          pkgs,
+          config,
+          system,
+          ...
+        }:
         {
           devShells.default = pkgs.mkShell {
             inputsFrom = [
@@ -29,6 +34,8 @@
 
             # Project-specific tools.
             packages = with pkgs; [
+              # The edit loop's compiler (`just test`).
+              (import ./nix/bs.nix { inherit pkgs system; })
               # The encoding_rs oracle (`just oracle`) and the Rust benchmark
               # arm; Cargo.lock pins the crates.
               cargo

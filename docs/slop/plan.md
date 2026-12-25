@@ -78,7 +78,7 @@ every buffer.
   malformed sequence. `Encoder.Options` has `mode` (`.html`, numeric
   character references, or `.fatal`); encoders read ill-formed UTF-8 or
   UTF-16 as U+FFFD, as the standard's UTF-8 decoder and its "convert to a
-  scalar value" do. `docs/slop/adding-an-encoding.md` is the family
+  scalar value" do. `docs/slop/codecs.md` is the family
   contract behind both.
 - One-call conversions (`src/convert.zig`): `decodeToUtf8(D, enc, src,
   dst, options)`, `decodeToUtf16`, `encodeFromUtf8(E, ...)`, and
@@ -107,26 +107,35 @@ every buffer.
 ## Dependencies
 
 - `baskingspot/utf`: UTF-8 and UTF-16 validation, conversion, and length
-  are utf's, through its module, pinned to its v0.1.0 release in
+  are utf's, through its module, pinned to a release in
   `build.zig.zon` (decision 3).
 - `testingx` for tests.
 
 ## Testing
 
-- **The standard's indexes** (index-jis0208, index-jis0212, index-gb18030,
-  index-gb18030-ranges, index-big5, index-euc-kr, index-iso-2022-jp-katakana,
-  and the single-byte indexes), vendored from encoding.spec.whatwg.org with
-  checksums. Generated tables are checked against them in full, both
-  directions.
-- **web-platform-tests**' encoding tests, vendored and run through a small
-  harness, with a list of any that cannot pass and why.
-- **encoding_rs** as a differential oracle, built in the dev shell, on
-  random and adversarial bytes and on every chunk split of them, plus ICU
-  and iconv as secondary oracles where they follow the standard.
-- **Fuzzing** from each codec's first commit: decoders on arbitrary bytes
-  (no crash, valid output, round-trip where the standard guarantees it),
-  encoders on arbitrary Unicode, and streaming splits. Lua's `test/fuzz`
-  harness is a model.
+Tests, generators, and checkers build in Debug, where a build takes a second
+and the safety checks are on; only benchmarks and size measurements use a
+release mode. `just test` builds with bs. CI also builds the tests with zig,
+so that a bs bug cannot hide one of ours.
+
+- **Tables** (`test/tables.zig`): each multi-byte table by itself against its
+  vendored index, every pointer and every code point both ways. A full pass
+  through each codec would find nothing more.
+- **Reference codecs** (`test/reference.zig`): the standard's algorithms as
+  the standard writes them, by someone who had not read `src/`. They must
+  stay independent: fix them from the standard's text, never from the codec.
+- **Generated tests** (`test/props.zig`, `test/adapters.zig`,
+  `test/detector.zig`): each codec against its reference, for output, error
+  offsets, any split of the input, and any output room; bounded, with a fixed
+  seed, and shrinking what fails. `just fuzz` runs them on new seeds.
+- **Unit tests** in `src/`: cases worth naming, such as which bytes an error
+  takes. The compiler reads the CPU's vectors at compile time, so
+  `just test-zig` builds the tests for each x86-64 level with LLVM;
+  `block_lookup` in `single_byte.zig` is off with zig's own backend and bs.
+- **Big-endian and aarch64**: the same tests under qemu.
+- **encoding_rs** (`just oracle`) and **web-platform-tests** (`just wpt`)
+  start a process, so they are not in `just test`. They are the only checks
+  on our reading of the standard, which the reference codecs share.
 - **Detection** is scored against chardetng and uchardet on a labeled corpus
   of real pages and documents per encoding, by accuracy and by bytes needed.
 
@@ -168,7 +177,7 @@ branch.
 ### Wave 1 split (proposed by wave 0)
 
 Two orbs in parallel, each owning its family files and tables and adding
-one line per registry (`docs/slop/adding-an-encoding.md`):
+one line per registry (`docs/slop/codecs.md`):
 
 - **Japanese**: `src/japanese.zig` (or one file per encoding),
   `src/tables/jis0208.zig`, `jis0212.zig`, `iso_2022_jp_katakana.zig`, its

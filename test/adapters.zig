@@ -3,8 +3,7 @@
 //! however the input arrives and the output is taken, in random pieces
 //! through every way `std.Io.Reader` and `std.Io.Writer` read and write,
 //! with random buffer sizes on every side, and in fatal mode the same
-//! output before the error and the same error. `just fuzz` runs the same
-//! checks as its `reader` and `writer` targets.
+//! output before the error and the same error.
 
 const std = @import("std");
 const Reader = std.Io.Reader;
@@ -14,14 +13,10 @@ const encoding = @import("encoding");
 const Decoder = encoding.Decoder;
 const Encoder = encoding.Encoder;
 const Encoding = encoding.Encoding;
-const props = @import("props");
 
-pub const Error = error{PropertyFailed} || std.mem.Allocator.Error;
-
-fn fail(comptime fmt: []const u8, args: anytype) error{PropertyFailed} {
-    std.debug.print("property failed: " ++ fmt ++ "\n", args);
-    return error.PropertyFailed;
-}
+const props = @import("props.zig");
+const Error = props.Error;
+const fail = props.fail;
 
 /// A reader of `data` that hands it out a random number of bytes at a
 /// time, into a buffer of random size.
@@ -81,7 +76,7 @@ fn randomBuffer(gpa: std.mem.Allocator, rng: std.Random) ![]u8 {
 }
 
 /// Random decoder options, as `Decoder` takes them.
-pub fn decoderOptions(rng: std.Random) Decoder.Options {
+fn decoderOptions(rng: std.Random) Decoder.Options {
     return .{
         .mode = if (rng.boolean()) .replacement else .fatal,
         .bom = switch (rng.uintLessThan(u8, 3)) {
@@ -97,7 +92,7 @@ pub fn decoderOptions(rng: std.Random) Decoder.Options {
 /// before the first error, then `error.ReadFailed` with `malformed` within
 /// three bytes of where one call reports it (a byte the decoder reads again
 /// may have come in an earlier read).
-pub fn checkReader(
+fn checkReader(
     gpa: std.mem.Allocator,
     rng: std.Random,
     enc: Encoding,
@@ -224,7 +219,7 @@ pub fn checkReader(
 /// repeated); in fatal mode, the bytes before the first unmappable
 /// character, then `error.WriteFailed` with `unmappable` as one call
 /// reports it.
-pub fn checkWriter(
+fn checkWriter(
     gpa: std.mem.Allocator,
     rng: std.Random,
     enc: Encoding,
@@ -298,40 +293,34 @@ pub fn checkWriter(
 }
 
 /// Random encoder options.
-pub fn encoderOptions(rng: std.Random) Encoder.Options {
+fn encoderOptions(rng: std.Random) Encoder.Options {
     return .{ .mode = if (rng.boolean()) .html else .fatal };
 }
 
-const testing = std.testing;
-
 test "DecodingReader: random reads give one call's output" {
-    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
-    const rng = prng.random();
-    for (encoding.implemented) |enc| {
-        for (0..30) |_| {
-            const src = try props.decoderInput(testing.allocator, rng, 400);
-            defer testing.allocator.free(src);
-            checkReader(testing.allocator, rng, enc, src, decoderOptions(rng)) catch |err| {
-                std.debug.print("input ({d} bytes): {x}\n", .{ src.len, src });
-                return err;
-            };
-        }
-    }
+    var f: props.Fixture = try .init();
+    defer f.deinit();
+    const rng = f.prng.random();
+    for (encoding.implemented) |enc| for (0..30) |_| {
+        const arena = f.next();
+        const src = try props.decoderInput(arena, rng, &f.ref, enc, 400);
+        checkReader(arena, rng, enc, src, decoderOptions(rng)) catch |err| {
+            std.debug.print("input ({d} bytes): {x}\n", .{ src.len, src });
+            return err;
+        };
+    };
 }
 
 test "EncodingWriter: random writes give one call's output" {
-    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
-    const rng = prng.random();
-    for (encoding.implemented) |enc| {
-        if (enc.outputEncoding() != enc) continue;
-        for (0..30) |_| {
-            const t = try props.encoderInput(testing.allocator, rng, 150);
-            defer testing.allocator.free(t.utf8);
-            defer testing.allocator.free(t.utf16);
-            checkWriter(testing.allocator, rng, enc, t.utf8, encoderOptions(rng)) catch |err| {
-                std.debug.print("input: {x}\n", .{t.utf8});
-                return err;
-            };
-        }
-    }
+    var f: props.Fixture = try .init();
+    defer f.deinit();
+    const rng = f.prng.random();
+    for (encoding.implemented) |enc| if (enc.outputEncoding() == enc) for (0..30) |_| {
+        const arena = f.next();
+        const text = try props.encoderInput(u8, arena, rng, &f.ref, enc, 150);
+        checkWriter(arena, rng, enc, text, encoderOptions(rng)) catch |err| {
+            std.debug.print("input: {x}\n", .{text});
+            return err;
+        };
+    };
 }

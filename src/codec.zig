@@ -4,7 +4,7 @@
 //!
 //! A family (single_byte.zig, utf8.zig, ...) implements the standard's
 //! decoder and encoder for its encodings over these, and codecs.zig
-//! registers it. docs/slop/adding-an-encoding.md is the contract.
+//! registers it. docs/slop/codecs.md is the contract.
 
 const std = @import("std");
 const testing = std.testing;

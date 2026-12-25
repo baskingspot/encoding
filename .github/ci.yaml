@@ -3,10 +3,9 @@
 jobs:
   - recipe: test
   - recipe: check
-  - recipe: test-layouts
   - recipe: lint
-  - recipe: fuzz-ci
   - recipe: oracle
   - recipe: wpt
+  - recipe: test-zig
   - recipe: test-big-endian
   - recipe: test-aarch64

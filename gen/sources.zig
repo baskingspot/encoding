@@ -1,6 +1,6 @@
 //! What the generator builds, and from which vendored file: the registry
 //! `just gen` reads. Adding an encoding adds one line here when it needs a
-//! table (docs/slop/adding-an-encoding.md).
+//! table (docs/slop/codecs.md).
 
 const index = @import("index.zig");
 const Layout = @import("layouts.zig").Layout;

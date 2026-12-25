@@ -1,7 +1,6 @@
 //! The compile-time decoder prototype's own build (docs/slop/comptime.md),
 //! until the package's build.zig takes its files:
 //!
-//!     zig build test                  src/specialized_test.zig, Debug and ReleaseSafe
 //!     zig build sizes -Doptimize=M    the link-size programs, into zig-out/bin/size-*
 //!     zig build arms                  bench-comptime and bench-generic, for bench-compare
 //!
@@ -12,15 +11,6 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-
-    const test_step = b.step("test", "Run src/specialized_test.zig in Debug and ReleaseSafe");
-    for ([_]std.lang.Optimize{ .debug, .safe }) |mode| {
-        const t = b.addTest(.{
-            .name = b.fmt("specialized-{t}", .{mode}),
-            .root_module = prototype(b, "src/specialized_test.zig", target, mode),
-        });
-        test_step.dependOn(&b.addRunArtifact(t).step);
-    }
 
     // One program per variant, each reading stdin and writing stdout.
     const sizes = b.step("sizes", "Build the link-size programs");
@@ -120,22 +110,4 @@ fn package(
 ) *std.Build.Module {
     const dep = b.dependency("encoding", .{ .target = target, .optimize = optimize, .dispatch = dispatch });
     return dep.module("encoding");
-}
-
-/// A module rooted at one of the prototype's files under the package's
-/// src/, with the package's utf.
-fn prototype(
-    b: *std.Build,
-    root: []const u8,
-    target: std.Build.ResolvedTarget,
-    optimize: std.lang.Optimize,
-) *std.Build.Module {
-    const dep = b.dependency("encoding", .{ .target = target, .optimize = optimize });
-    const utf = dep.builder.dependency("utf", .{ .target = target, .optimize = optimize }).module("utf");
-    return b.createModule(.{
-        .root_source_file = dep.path(root),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "utf", .module = utf }},
-    });
 }

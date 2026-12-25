@@ -10,13 +10,13 @@ Legacy text encodings in Zig, with no C: every encoding in the WHATWG Encoding S
 
 ## Environment
 
-Zig 0.17 only. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, and the base tools. Nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test`, `just lint`, `just ci`. Run `just fmt` before you commit. `.agents/setup` installs Nix when an orb lacks it and warms the dev shell.
+Zig 0.17 only. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, bs, and the base tools. Nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test` in the edit loop, `just lint`, and `just ci` for everything CI runs. Run `just fmt` before you commit. `.agents/setup` installs Nix when an orb lacks it and warms the dev shell.
 
 ## Correctness
 
 The WHATWG Encoding Standard is the specification, word for word: its decoders, encoders, error handling (replacement characters on decode, numeric character references or errors on encode), label table, and BOM sniffing. Where encoding_rs, ICU, or iconv disagree with the standard, the standard wins and the difference is documented.
 
-Decoders read untrusted bytes: no input may crash, hang, read or write out of bounds, or produce invalid UTF-8 or UTF-16. No `@setRuntimeSafety(false)` in decoders or encoders. Every codec gets a fuzz target from its first commit.
+Decoders read untrusted bytes: no input may crash, hang, read or write out of bounds, or produce invalid UTF-8 or UTF-16. No `@setRuntimeSafety(false)` in decoders or encoders. Every codec is in the generated tests (`test/props.zig`) from its first commit.
 
 ## Performance
 

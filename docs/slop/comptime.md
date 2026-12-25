@@ -177,7 +177,7 @@ The rules:
    calls are handled in the wrapper, so families see whole characters.
 
 The families do not change. They keep `init(e)`, `decode`, `encode`, and
-`maxLen`, and the streaming contract in `adding-an-encoding.md` holds for
+`maxLen`, and the streaming contract in `codecs.md` holds for
 any set, because the wrappers are the runtime ones. For the prototype,
 which may not edit `Decoder.zig` and `Encoder.zig`, the wrappers are
 copies. The tests run every specialized type in lockstep with the runtime
@@ -305,4 +305,4 @@ measured.
 4. **No named sets exported.** `no_cjk` stays internal, for the tests and
    the size programs.
 5. **`decodeAs` and `encodeAs`** are an optional part of the family
-   contract (`adding-an-encoding.md`); Japanese adds them in wave 2.
+   contract (`codecs.md`); Japanese adds them in wave 2.

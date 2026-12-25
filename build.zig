@@ -1,6 +1,5 @@
 const std = @import("std");
 
-const layouts = @import("gen/layouts.zig");
 const sources = @import("gen/sources.zig");
 
 pub fn build(b: *std.Build) void {
@@ -35,44 +34,58 @@ pub fn build(b: *std.Build) void {
         .path = testingx_dep.path("src/runner.zig"),
         .mode = .simple,
     };
-    const test_step = b.step(
-        "test",
-        "Run the unit tests, the table checks against the indexes, and the streaming checks",
-    );
+    // The backend that compiles the tests. single_byte.zig's byte shuffles
+    // need LLVM, which is not Zig's default for x86-64 in Debug.
+    const llvm = b.option(bool, "llvm", "Compile the tests with LLVM (default: Zig's choice for the target)");
+    const vendor: std.Build.Module.Import = .{
+        .name = "vendor",
+        .module = b.createModule(.{ .root_source_file = b.path("vendor/embed.zig") }),
+    };
+    const test_step = b.step("test", "Run the unit tests, the table checks, and the generated tests");
 
-    const mod_tests = b.addTest(.{ .root_module = mod, .test_runner = runner });
-    const run_mod_tests = b.addRunArtifact(mod_tests);
-    run_mod_tests.addArg(seed);
-    test_step.dependOn(&run_mod_tests.step);
+    const mod_tests = b.addTest(.{ .root_module = mod, .test_runner = runner, .use_llvm = llvm });
+    test_step.dependOn(&b.addRunArtifact(mod_tests).step);
 
-    // Tests against the public module that read vendor/ at run time, from
-    // the repository root.
-    for ([_][]const u8{ "test/tables.zig", "test/stream.zig" }) |path| {
-        const t = b.addTest(.{
-            .root_module = b.createModule(.{
-                .root_source_file = b.path(path),
-                .target = target,
-                .optimize = optimize,
-                .imports = &.{.{ .name = "encoding", .module = mod }},
-            }),
-            .test_runner = runner,
-        });
-        const run = b.addRunArtifact(t);
-        run.setCwd(b.path("."));
-        run.addArg(seed);
-        test_step.dependOn(&run.step);
+    // The multi-byte tables by themselves, each against its index
+    // (test/tables.zig).
+    const tables = b.createModule(.{
+        .root_source_file = b.path("test/tables.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{vendor},
+    });
+    for (sources.multi_byte) |src| {
+        tables.addAnonymousImport(src.name, .{ .root_source_file = b.path(b.fmt("src/tables/{s}.zig", .{src.name})) });
     }
+    const tables_tests = b.addTest(.{ .root_module = tables, .test_runner = runner, .use_llvm = llvm });
+    test_step.dependOn(&b.addRunArtifact(tables_tests).step);
+
+    // The codecs, adapters, and detector through the public API, against
+    // reference codecs and on generated input (test/root.zig).
+    const generated = b.createModule(.{
+        .root_source_file = b.path("test/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "encoding", .module = mod }, vendor },
+    });
+    const generated_tests = b.addTest(.{
+        .name = "generated-tests",
+        .root_module = generated,
+        .test_runner = runner,
+        .use_llvm = llvm,
+    });
+    const run_generated = b.addRunArtifact(generated_tests);
+    run_generated.addArg(seed);
+    test_step.dependOn(&run_generated.step);
+    b.step("generated-tests", "Install the generated tests' binary, for `just fuzz` to run with other seeds")
+        .dependOn(&b.addInstallArtifact(generated_tests, .{}).step);
 
     // The table generator (gen/main.zig) runs on the host.
     const host = b.graph.host;
-    const gen_mod = b.createModule(.{
-        .root_source_file = b.path("gen/main.zig"),
-        .target = host,
-        .optimize = .safe,
+    const gen = b.addExecutable(.{
+        .name = "gen",
+        .root_module = b.createModule(.{ .root_source_file = b.path("gen/main.zig"), .target = host }),
     });
-    const gen = b.addExecutable(.{ .name = "gen", .root_module = gen_mod });
-    const gen_tests = b.addTest(.{ .root_module = gen_mod, .test_runner = runner });
-    test_step.dependOn(&b.addRunArtifact(gen_tests).step);
     for ([_][2][]const u8{
         .{ "gen", "write" },
         .{ "gen-check", "check" },
@@ -96,105 +109,29 @@ pub fn build(b: *std.Build) void {
     rodata.addPassthruArgs();
     b.step("rodata", "Count the generated tables' bytes in each binary given after --").dependOn(&rodata.step);
 
-    // Every multi-byte index in every layout, generated into the cache and
-    // checked against its index in full, both directions.
-    const layouts_step = b.step(
-        "test-layouts",
-        "Generate every multi-byte index in every layout and check each against its index",
-    );
-    for (sources.layout_checks) |src| {
-        for (std.enums.values(layouts.Layout)) |layout| {
-            const run_gen = b.addRunArtifact(gen);
-            run_gen.setCwd(b.path("."));
-            run_gen.addArgs(&.{ "layout", src.name, @tagName(layout) });
-            const table = run_gen.addOutputFileArg(b.fmt("{s}.zig", .{src.name}));
-            const check_mod = b.createModule(.{
-                .root_source_file = b.path("test/layout_check.zig"),
-                .target = target,
-                .optimize = optimize,
-            });
-            check_mod.addAnonymousImport("table", .{ .root_source_file = table });
-            check_mod.addAnonymousImport("index", .{ .root_source_file = b.path(b.fmt("vendor/{s}", .{src.file})) });
-            const opts = b.addOptions();
-            opts.addOption(bool, "decode", src.decode);
-            opts.addOption(bool, "encode", src.encode);
-            check_mod.addOptions("check_options", opts);
-            const t = b.addTest(.{
-                .name = b.fmt("layout-{s}-{t}", .{ src.name, layout }),
-                .root_module = check_mod,
-                .test_runner = runner,
-            });
-            layouts_step.dependOn(&b.addRunArtifact(t).step);
-        }
-    }
-
-    // The fuzz driver (test/fuzz/main.zig), for `just fuzz`, with the
-    // properties the streaming tests check.
-    const props = b.createModule(.{
-        .root_source_file = b.path("test/props.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "encoding", .module = mod }},
-    });
-    // The stream adapters against one-call decoding and encoding
-    // (test/adapters.zig), a test and a fuzz target.
-    const adapters = b.createModule(.{
-        .root_source_file = b.path("test/adapters.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "encoding", .module = mod },
-            .{ .name = "props", .module = props },
-        },
-    });
-    const adapters_tests = b.addRunArtifact(b.addTest(.{ .root_module = adapters, .test_runner = runner }));
-    adapters_tests.addArg(seed);
-    test_step.dependOn(&adapters_tests.step);
-    const fuzz = b.addExecutable(.{
-        .name = "fuzz",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("test/fuzz/main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "encoding", .module = mod },
-                .{ .name = "props", .module = props },
-                .{ .name = "adapters", .module = adapters },
-            },
-        }),
-    });
-    b.step("fuzz", "Build the fuzz driver").dependOn(&b.addInstallArtifact(fuzz, .{}).step);
-
-    // The encoding_rs differential (test/oracle/), for `just oracle`; the
+    // The encoding_rs differential (test/oracle.zig), for `just oracle`; the
     // Rust side is built by cargo.
-    const oracle = b.addExecutable(.{
-        .name = "oracle-compare",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("test/oracle/compare.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "encoding", .module = mod },
-                .{ .name = "props", .module = props },
-            },
-        }),
+    const oracle_mod = b.createModule(.{
+        .root_source_file = b.path("test/oracle.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "encoding", .module = mod }, vendor },
     });
+    const oracle = b.addExecutable(.{ .name = "oracle-compare", .root_module = oracle_mod });
     b.step("oracle", "Build the encoding_rs differential driver").dependOn(&b.addInstallArtifact(oracle, .{}).step);
 
     // The package as WebAssembly, for the web-platform-tests harness
     // (test/wpt/), which runs it under Node.
     const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm64, .os_tag = .freestanding });
-    const wasm_utf = b.dependency("utf", .{ .target = wasm_target, .optimize = .safe }).module("utf");
+    const wasm_utf = b.dependency("utf", .{ .target = wasm_target }).module("utf");
     const wasm = b.addExecutable(.{
         .name = "encoding",
         .root_module = b.createModule(.{
             .root_source_file = b.path("test/wpt/wasm.zig"),
             .target = wasm_target,
-            .optimize = .safe,
             .imports = &.{.{ .name = "encoding", .module = b.createModule(.{
                 .root_source_file = b.path("src/root.zig"),
                 .target = wasm_target,
-                .optimize = .safe,
                 .imports = &.{.{ .name = "utf", .module = wasm_utf }},
             }) }},
         }),
@@ -211,7 +148,6 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("gen/detect/train.zig"),
             .target = host,
-            .optimize = .safe,
             .imports = &.{
                 .{ .name = "index", .module = b.createModule(.{
                     .root_source_file = b.path("gen/index.zig"),
