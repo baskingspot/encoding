@@ -22,11 +22,10 @@ pub const DecodeStatus = enum(u8) {
     /// The next character does not fit in what is left of `dst`. Call
     /// again with the unread input and more room.
     output_full,
-    /// Fatal mode only: the input holds an error. A malformed sequence
-    /// that spans calls can end up to three bytes before the position
-    /// reported: the decoder holds bytes from an earlier call, reports
-    /// the error at the start of this call, and reads those bytes again.
-    /// The decoder can go on from there with the rest of the input.
+    /// Fatal mode only: the input holds an error. `read` ends just past
+    /// the malformed sequence. With split input the sequence can end in
+    /// bytes an earlier call read, up to three bytes back; `read` is then
+    /// 0. The decoder can go on from the rest of the input.
     malformed,
 };
 
