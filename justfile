@@ -509,15 +509,11 @@ doc: api
 guide: api
     baskingspot-docs serve encoding
 
-# The API reference data. docgen and jq come from the baskingspot flake's
-# docs shell, so this is not a Zig build dependency. The root supplies the
-# public names; merge-api.jq copies members to the type aliases because
-# docgen does not expand an alias that calls a type function.
+# The API reference data. docgen comes from the baskingspot flake's docs shell,
+# so this is not a Zig build dependency.
 [private]
 api:
-    docgen --root src/root.zig --title encoding --repo-url https://github.com/baskingspot/encoding --rev main --format json --out docs/data/core
-    jq -f docs/merge-api.jq docs/data/core/api.json > docs/data/api.json
-    rm -r docs/data/core
+    docgen --root src/root.zig --title encoding --repo-url https://github.com/baskingspot/encoding --rev main --format json --out docs/data
 
 [doc("Deploy the rendered docs to Cloudflare as an assets-only Worker (config in wrangler.jsonc). Needs CLOUDFLARE_API_TOKEN in the environment, plus CLOUDFLARE_ACCOUNT_ID if the token can see more than one account")]
 [group("docs")]
