@@ -36,7 +36,7 @@ Releases are tagged, from v0.1.0. Before 1.0 a minor release can change the API;
 
 Not implemented:
 
-- UTF-7, ISO-2022-KR, ISO-2022-CN, HZ, and other encodings the standard maps to replacement or leaves out; EBCDIC and the rest of the IBM and Mac code pages. `Encoding.forLabel` returns `.replacement` or null for labels outside the table it implements.
+- UTF-7, ISO-2022-KR, ISO-2022-CN, HZ, and other encodings the standard maps to replacement or leaves out; EBCDIC and the rest of the IBM and Mac code pages. `Encoding.forLabel` returns `.replacement` for the labels the standard maps there and null for labels outside its table.
 - An encoder for replacement, UTF-16LE, or UTF-16BE; `Encoding.outputEncoding` returns `.utf_8` for them.
 - Normalization, case mapping, and collation.
 - An allocating API. Callers supply every output buffer; a short destination returns `error.NoSpaceLeft` or stops with `.output_full`.
@@ -74,7 +74,7 @@ exe.root_module.addImport("encoding", encoding.module("encoding"));
 just ci
 ```
 
-Direnv loads the dev shell from `.envrc`, which provides the toolchain, Rust, Go, Node, qemu, and the site tools. `just` lists the recipes, and `just ci` runs what CI runs: the tests built by `bs`, the same tests built by Zig for each x86-64 level and for big-endian s390x and aarch64 under qemu, lint, the table check, the differential against encoding_rs, and web-platform-tests.
+Direnv loads the dev shell from `.envrc`, which provides the toolchain, Rust, Go, Node, qemu, and the site tools. `just` lists the recipes, and `just ci` runs what CI runs: the tests built by `bs`, the same tests built by Zig for each x86-64 level the machine runs, with run-time dispatch off, and for big-endian s390x and aarch64 under qemu, lint, the table check, the differential against encoding_rs, web-platform-tests, the benchmark smoke run, the guide's examples, and the docs build. Tests build in Debug.
 
 `just bench-compare` benchmarks against encoding_rs, ICU, glibc iconv, GNU libiconv, and Go's x/text; `just detect-score` scores the detector against chardetng and uchardet. `just fuzz` runs the generated tests with new seeds. `just doc-examples` runs the guide examples as a separate consumer, `just guide` serves the guide with live reload, and `just doc` builds the site into `zig-out/site/encoding/`.
 

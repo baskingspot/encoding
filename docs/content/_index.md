@@ -95,11 +95,11 @@ const bom = encoding.Encoding.forBom("\xEF\xBB\xBFrest").?;
 
 ## Stream bytes into UTF-8
 
-`Decoder.init` takes the encoding and `Decoder.Options`. `decodeToUtf8` and `decodeToUtf16` take the input, the output buffer, and `last`, and return `DecodeResult` with `status`, `read`, and `written`. Each call reads what it can, writes whole characters, and says why it stopped:
+`Decoder.init` takes the encoding and `Decoder.Options`. `decodeToUtf8` and `decodeToUtf16` take the input, the output buffer, and `last`, and return `DecodeResult` with `status`, `read`, and `written`. Each call reads what it can, writes whole characters, and says why it stopped. The contents of `dst` past `written` are unspecified.
 
 - `.input_empty`: every byte of `src` was read. With `last` set, the stream is finished too.
 - `.output_full`: the next character does not fit in `dst`. Call again with the unread input and more room.
-- `.malformed`: fatal mode only. `read` ends just past the malformed sequence, and the decoder can go on from the rest of the input.
+- `.malformed`: fatal mode only. `read` ends just past the malformed sequence, and the decoder can go on from the rest of the input. With split input the sequence can end in bytes an earlier call read, up to three bytes back; `read` is then 0.
 
 For input that arrives in pieces, pass each piece with `last` false and the final one with `last` true. A character cut between two pieces comes out whole, and any split gives the same output as one call.
 
@@ -159,7 +159,7 @@ A set with all of `encoding.bom_encodings` (UTF-8, UTF-16BE, and UTF-16LE) takes
 
 ## Encode to an encoding
 
-`Encoder.init` takes an encoding and `Encoder.Options`. `encodeFromUtf8` and `encodeFromUtf16` take the input, the output buffer, and `last`, and return `EncodeResult` with `status`, `read`, `written`, and `unmappable`. A character that a call cuts off waits for the next call.
+`Encoder.init` takes an encoding and `Encoder.Options`. `encodeFromUtf8` and `encodeFromUtf16` take the input, the output buffer, and `last`, and return `EncodeResult` with `status`, `read`, `written`, and `unmappable`. A character that a call cuts off waits for the next call. The contents of `dst` past `written` are unspecified.
 
 `Encoder.Options.mode` is `.html` by default: a character the encoding lacks becomes a numeric character reference, `&#` and its decimal value and `;`. `.mode = .fatal` stops at that character.
 
@@ -259,9 +259,9 @@ _ = try dr.interface.streamRemaining(&out);
 // out.buffered() is "\u{3042}".
 ```
 
-A `stream` call decodes straight into the writer's buffer, draining it until four bytes are free, or as many as the limit allows. A `Writer.fixed` with less than four bytes left fails the call with `error.WriteFailed`; reading into a slice takes any length. `dr.read` counts the bytes of `input` decoded so far.
+A `stream` call decodes straight into the writer's buffer, draining it until four bytes are free, or as many as the limit allows. A `Writer.fixed` with less room than that fails the call with `error.WriteFailed`; reading into a slice takes any length. `dr.read` counts the bytes of `input` decoded so far.
 
-In fatal mode, a read fails with `error.ReadFailed` after the output before the first malformed sequence, and `dr.malformed` holds the offset in the input, up to three bytes later when a read ended inside the sequence and the decoder held bytes it reads again. A read that fails because the input failed leaves `malformed` null.
+In fatal mode, a read fails with `error.ReadFailed` after the output before the first malformed sequence, and `dr.malformed` holds the offset in the input, up to three bytes later when a read ended inside the sequence and the decoder held bytes it reads again. A read that fails because the input failed leaves `malformed` null. `readSliceShort`, `readVec`, and `discard` lose the bytes they had copied when a read fails. Use `stream` to keep the output before the error.
 
 ## Encode a writer
 
@@ -295,7 +295,7 @@ const best = detector.guess(.{ .tld = "jp" });
 
 The candidates are the encodings legacy web content used without a label: UTF-8, Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, Big5, GBK, windows-874, windows-1250 through windows-1258, ISO-8859-2, -4, -5, -6, -7, -8 (visual Hebrew), and -13, KOI8-U, and IBM866. KOI8-R, ISO-8859-8-I, and gb18030 come out as KOI8-U, windows-1255, and GBK, which decode them the same but for a few symbols. ISO-8859-1 and ISO-8859-15 come out as windows-1252. UTF-16 is found by its byte order mark with `Encoding.forBom`, before detection.
 
-UTF-8 is the guess when the bytes are valid UTF-8 with a character outside ASCII, unless the hints forbid it. ISO-2022-JP is the guess when the bytes are valid ISO-2022-JP with an escape to a Japanese character set. Otherwise each candidate decodes the bytes and a model of its languages prices the text: a Chinese, Japanese, or Korean candidate is out at its first malformed sequence, and the cheapest candidate wins. A guess's confidence is its share of the probability the costs give, so it is high when one candidate is far cheaper than the next.
+UTF-8 is the guess when the bytes are valid UTF-8 with a character outside ASCII, unless the hints forbid it. ISO-2022-JP is the guess when the bytes are valid ISO-2022-JP with an escape to a Japanese character set. One escape sequence and one character after it are enough to make ASCII input ISO-2022-JP. For untrusted pages, take the first of `guesses` that is not `.iso_2022_jp`. Otherwise each candidate decodes the bytes and a model of its languages prices the text: a Chinese, Japanese, or Korean candidate is out at its first malformed sequence, and the cheapest candidate wins. A guess's confidence is its share of the probability the costs give, so it is high when one candidate is far cheaper than the next.
 
 `Hints` has three optional fields: `tld` takes a top-level domain or host name (the last label is used, ASCII case-insensitively) and makes the encodings of its languages more likely; `language` takes a BCP 47 tag such as `"ru"`, `"zh-TW"`, or `"sr-Latn"` as `<html lang>` or `Content-Language` gives it; and `allow_utf8 = false` keeps UTF-8 out of the guesses.
 
@@ -319,15 +319,15 @@ The browsers' encoding tests run against the package built as WebAssembly, behin
 
 ## encoding_rs
 
-Every decoder and encoder is compared with encoding_rs on generated input and on every two-byte sequence, the four-byte sequences of the bytes that start, continue, and end multi-byte characters, and every code point of planes 0 to 2, in both error modes and with every byte order mark option. They agree on all of it and on every label. One count differs: where an ESC cuts an ISO-2022-JP character short, this package reports the fatal error after the ESC, which the decoder has read, and encoding_rs before it.
+Every decoder in the standard is compared with encoding_rs on generated input, on every two-byte sequence whose first byte is 0x80 or above, and on the four-byte sequences of the bytes that start, continue, and end multi-byte characters, in both error modes and with every byte order mark option. Every encoder in the standard is compared on generated input in both error modes, and on every code point of planes 0 to 2, from UTF-8 in html mode and from UTF-16 in fatal mode. The output, the decoders' error positions, the characters the encoders report, and every label agree. One position differs: where an ESC cuts an ISO-2022-JP character short, this package reports the fatal error after the ESC, which the decoder has read, and encoding_rs before it.
 
 ## Reference codecs
 
-The tests hold a second set of codecs, written from the standard's text without the package's source, as plain and slow as the standard. Every codec is compared with them on generated input: any split into calls and any size of output buffer must give the same output and the same errors at the same positions. `just fuzz` runs the same tests with new seeds for as long as you give it. Decoders read untrusted bytes, so they keep Zig's safety checks on in safe builds.
+The tests hold a second set of codecs, written from the standard's text without the package's source, as plain and slow as the standard. Every codec is compared with them on generated input: any split into calls and any size of output buffer must give the same output and the same errors. An error's position must match, or be the start of the call that reports it when earlier calls read past it. `just fuzz` runs the same tests with new seeds for as long as you give it. Decoders read untrusted bytes, so they keep Zig's safety checks on in safe builds.
 
 ## Big-endian and aarch64
 
-The tests run on s390x and aarch64 under qemu, so the byte-order paths and the NEON code are tested; their speed is not measured.
+The tests run on s390x and aarch64 under qemu, so the byte-order paths and the NEON code are tested; their speed is not measured. On s390x, two exhaustive tests are left out and the generated tests run a tenth of the inputs.
 
 # Performance
 
@@ -458,7 +458,7 @@ encoding leaves out the following:
 - UTF-7, ISO-2022-KR, ISO-2022-CN, HZ, and the other encodings the standard maps to replacement or leaves out. `Encoding.forLabel` returns `.replacement` for labels the standard maps there, such as `"iso-2022-kr"`, and null for labels outside its table. EBCDIC and the rest of the IBM and Mac code pages are not included; IBM437 and IBM850 are the only code pages outside the standard.
 - An encoder for UTF-16LE, UTF-16BE, or replacement. The standard defines none, so `Encoding.outputEncoding` returns `.utf_8` and `Encoder` writes UTF-8.
 - Normalization, case mapping, and collation. The library only decodes and encodes bytes.
-- An allocating API. Every output buffer belongs to the caller. A whole-buffer call returns `error.NoSpaceLeft` when the destination is shorter than the type's max length, and a streaming call stops with `.output_full` until the caller supplies room.
+- An allocating API. Every output buffer belongs to the caller. A whole-buffer call returns `error.NoSpaceLeft` when the output does not fit the destination, and a streaming call stops with `.output_full` until the caller supplies room.
 - UTF-16 stream adapters. `DecodingReader` and `EncodingWriter` wrap `std.Io.Reader` and `std.Io.Writer` over UTF-8; use `Decoder.decodeToUtf16` or `Encoder.encodeFromUtf16` directly for UTF-16.
 - Detection outside the candidate set. `Detector` chooses among UTF-8, Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, Big5, GBK, windows-874, windows-1250 through windows-1258, ISO-8859-2, -4, -5, -6, -7, -8 (visual Hebrew), and -13, KOI8-U, and IBM866. KOI8-R, ISO-8859-8-I, and gb18030 come out as KOI8-U, windows-1255, and GBK; ISO-8859-1 and ISO-8859-15 come out as windows-1252. UTF-16 is found by its byte order mark with `Encoding.forBom`, not by `Detector`. The detector keeps 864 bytes of state and no input; its per-byte counters wrap after 4 GiB of one byte.
 - Detection models outside the trained languages. The corpus is Wikipedia prose in 56 languages; real pages add markup, which reads as ASCII to every candidate alike. `DetectorWith` takes another model for the scoring harness.
