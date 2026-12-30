@@ -60,6 +60,10 @@ refactors do not need one unless they change how someone uses the package.
 Write from the user's side: what changed, and what they must do about it. Name
 the symbol, flag, or error. One line, under Added, Changed, Fixed, or Removed.
 
-To release, dispatch the repo's `release.yml` with the version. The workflow
-moves the Unreleased section into a dated heading, sets `.version` in
-`build.zig.zon`, commits, tags, and opens the GitHub release. Do not tag by hand.
+To release, run `release-prep.py VERSION` in the repo, with the script from
+`baskingspot/.github`, review the diff, commit it signed, push, then
+`gh workflow run release.yml -f version=X.Y.Z`. The prep moves the Unreleased
+section into a dated heading, sets `.version` in `build.zig.zon`, and points
+the install command at `https://baskingspot.dev/encoding/vX.Y.Z.tar.gz`. The
+workflow changes no files and refuses a tag that exists, a missing `## [X.Y.Z]`
+section, or a manifest that names another version. Do not tag by hand.
