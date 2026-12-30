@@ -10,7 +10,9 @@ Legacy text encodings in Zig, with no C: every encoding in the WHATWG Encoding S
 
 ## Environment
 
-Zig 0.17 only. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, bs, and the base tools. Nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test` in the edit loop, `just lint`, and `just ci` for everything CI runs. Run `just fmt` before you commit. `.agents/setup` installs Nix when an orb lacks it and warms the dev shell.
+Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, bs, `baskingspot-lint`, shellcheck, shfmt, and the base tools. Nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test` in the edit loop, `just bench` and `just bench-smoke`, `just lint`, and `just ci` for everything CI runs. Run `just fmt` before you commit. `.agents/setup` installs Nix when an orb lacks it and warms the dev shell.
+
+`build.zig.zon`'s `minimum_zig_version` names the release line, and the flake follows it with `zig.fromBuildZon`. A repo that must also build on the previous release imports that version too, gives it its own shell, and runs the suite there. Say which versions this repo supports here, in this one place.
 
 ## Correctness
 
@@ -41,7 +43,8 @@ Docs split by reader. `README.md`, `CHANGELOG.md`, and `THIRD_PARTY.md` are for 
 - Commit messages are one line, `area: summary`, and every commit is signed. Do not rewrite pushed history. A change made for a measurement adds a short body that names its `docs/slop/results/` file and gives the headline number.
 - Write `std.lang` and `std.lang.Optimize` (`.debug`, `.safe`, `.fast`, `.small`), not `std.builtin` and `OptimizeMode`, which Zig 0.17 deprecates.
 - Gate commands on their exit codes, and claim only what you ran.
-- `just fmt` formats Zig, Nix, Markdown, and the justfile; `just lint` checks them and lints the workflows with actionlint and zizmor.
+- A change to a hot path brings its benchmark rows. Run `just bench --count=5 --filter=NAME` before and after, and put both in the commit's report. New code that runs once per line, per byte, or per event gets a row in the `*_bench.zig` file beside it, registered in `src/bench.zig`. `just bench-smoke` runs every row in CI and measures nothing.
+- `just fmt` formats Zig, Rust, Go, Shell, Nix, Markdown, and the justfile; `just lint` checks them and lints the workflows with actionlint and zizmor.
 - Implement from the standard, not by translating encoding_rs's or anyone's source. Other libraries are oracles and benchmarks.
 - This repo's GitHub settings come from `baskingspot/.github`: run `just settings --repo encoding` in a checkout of that repo. Do not change them by hand.
 - To graduate the project, follow the `baskingspot-new-repo` skill: logos, a real README, and the audit passing.

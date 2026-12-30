@@ -2,6 +2,7 @@
 # shell. `just ci` runs the same recipes in one go.
 jobs:
   - recipe: test
+  - recipe: bench-smoke
   - recipe: check
   - recipe: lint
   - recipe: oracle

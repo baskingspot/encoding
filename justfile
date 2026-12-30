@@ -110,6 +110,16 @@ wpt *ARGS:
     zig build wpt-wasm
     node test/wpt/run.mjs {{ ARGS }}
 
+[doc("Run the microbenchmarks through testingx's Go benchmark engine; args pass through: just bench --benchtime=250ms --filter=Windows1252. The numbers are not claims")]
+[group("bench")]
+bench *ARGS:
+    zig build bench -- {{ ARGS }}
+
+[doc("Run every benchmark once: proves the suite builds and runs, without measuring")]
+[group("bench")]
+bench-smoke:
+    zig build bench -- --benchtime=8x --count=1 --no-env
+
 # The arms `just bench-compare` times, encoding_rs (rust) first: every
 # other arm is checked against it. Override with `just arms="rust zig"
 # bench-compare`.
@@ -311,7 +321,7 @@ bench-rodata: bench-build
 
 [doc("Everything CI runs")]
 [group("ci")]
-ci: test check lint oracle wpt test-zig test-big-endian test-aarch64
+ci: test bench-smoke check lint oracle wpt test-zig test-big-endian test-aarch64
 
 # Detection (src/detect.zig, test/detect/README.md). The corpus, its
 # training text, and the test samples go under the gitignored zig-out/detect/.

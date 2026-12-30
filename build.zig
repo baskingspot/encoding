@@ -92,6 +92,31 @@ pub fn build(b: *std.Build) void {
     b.step("generated-tests", "Install the generated tests' binary, for `just fuzz` to run with other seeds")
         .dependOn(&b.addInstallArtifact(generated_tests, .{}).step);
 
+    // The benchmark suite. testingx builds it fast; the library gets its own
+    // `.fast` module so rows never measure Debug code or Debug utf kernels.
+    if (b.lazyImport(@This(), "testingx")) |testingx| {
+        const bench_utf_dep = b.dependency("utf", .{
+            .target = target,
+            .optimize = .fast,
+            .dispatch = dispatch,
+        });
+        const bench_mod = b.createModule(.{
+            .root_source_file = b.path("src/root.zig"),
+            .target = target,
+            .optimize = .fast,
+            .imports = &.{.{ .name = "utf", .module = bench_utf_dep.module("utf") }},
+        });
+        const run_bench = testingx.addBench(b, .{
+            .module = testingx_dep.module("testingx"),
+            .root_source_file = b.path("src/bench.zig"),
+            .imports = &.{.{ .name = "encoding", .module = bench_mod }},
+            .target = target,
+        });
+        run_bench.addPassthruArgs();
+        const bench_step = b.step("bench", "Run benchmarks (fast by default)");
+        bench_step.dependOn(&run_bench.step);
+    }
+
     // The table generator (gen/main.zig) runs on the host.
     const host = b.graph.host;
     const gen = b.addExecutable(.{
