@@ -57,7 +57,7 @@ test "a character split across calls decodes whole" {
     var out: [8]u8 = undefined;
     const a = decoder.decodeToUtf8("a\x82", &out, false);
     try testing.expectEqual(encoding.DecodeStatus.input_empty, a.status);
-    const b = decoder.decodeToUtf8("\xA0b", &out[a.written..], true);
+    const b = decoder.decodeToUtf8("\xA0b", out[a.written..], true);
     try testing.expectEqualStrings("a\u{3042}b", out[0 .. a.written + b.written]);
 }
 
@@ -70,7 +70,7 @@ test "any split gives the same decode" {
         var decoder: encoding.Decoder = .init(.windows_1252, .{});
         var out: [16]u8 = undefined;
         const first = decoder.decodeToUtf8(input[0..cut], &out, false);
-        const second = decoder.decodeToUtf8(input[cut..], &out[first.written..], true);
+        const second = decoder.decodeToUtf8(input[cut..], out[first.written..], true);
         try testing.expectEqualStrings(whole_out[0..want.written], out[0 .. first.written + second.written]);
         try testing.expectEqual(encoding.Encoding.utf_8, decoder.encoding);
     }
