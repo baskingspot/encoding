@@ -1006,6 +1006,12 @@ test "ISO-2022-JP encoder: escapes, katakana, and errors" {
         // SO, SI, and ESC are errors reported as U+FFFD.
         .{ "\x0E\x1B", "&#65533;&#65533;" },
         .{ "\u{4E9C}\x0F", "\x1B$B\x30\x21\x1B(B&#65533;" },
+        // Unmappable characters between jis0208 runs switch to ASCII for
+        // their references and back.
+        .{
+            "ABC~\u{A4}\u{2022}\u{2605}\u{661F}\u{1F31F}\u{661F}\u{2605}\u{2022}\u{A4}~XYZ",
+            "ABC~&#164;&#8226;\x1b$B!z@1\x1b(B&#127775;\x1b$B@1!z\x1b(B&#8226;&#164;~XYZ",
+        },
     });
     var e: Encoder = .init(.iso_2022_jp);
     var out: [16]u8 = undefined;
