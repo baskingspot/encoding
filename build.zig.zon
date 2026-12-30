@@ -60,5 +60,10 @@
         "src",
         "LICENSE",
         "README.md",
+        "THIRD_PARTY.md",
+        // The tables under src/tables/ come from these sources; ship their
+        // licences with the package.
+        "vendor/whatwg-encoding/LICENSE",
+        "vendor/unicode/LICENSE",
     },
 }
