@@ -84,7 +84,7 @@ const lib = {
       const written = Number(X.lastWritten());
       text += Buffer.from(X.memory.buffer, OUT, written * 2).toString("utf16le");
       at += Number(X.lastRead());
-      if (status === 2) return { text, error: true, rest: bytes.subarray(at) };
+      if (status === 2) return { text, error: true };
     } while (at < bytes.length);
     return { text, error: false };
   },
