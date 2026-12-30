@@ -1,0 +1,16 @@
+.{
+    .name = .encoding_guide,
+    .version = "0.0.0",
+    .fingerprint = 0xe3e84b764d435447,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .encoding = .{
+            .path = "../..",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "root.zig",
+    },
+}

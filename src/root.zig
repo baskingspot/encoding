@@ -1,5 +1,5 @@
 //! Legacy text encodings in Zig with no C: the WHATWG Encoding Standard's
-//! decoders and encoders, streaming and allocation-free.
+//! Shift_JIS, GBK, Big5, EUC-KR, windows-125x, and the rest.
 //!
 //!     const enc = encoding.Encoding.forLabel("latin1") orelse return error.UnknownLabel;
 //!     var decoder: encoding.Decoder = .init(enc, .{});
