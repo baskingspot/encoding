@@ -52,12 +52,14 @@ check:
 gen:
     bs build gen
 
-[doc("Lint Zig, Rust, Go, Nix, Markdown, the workflows, and this justfile")]
+[doc("Lint Zig, Rust, Go, Shell, Nix, Markdown, the workflows, and this justfile")]
 [group("lint")]
 lint:
     ziglint
     baskingspot-lint src
     ziglint fmt --check {{ zig_dirs }}
+    shfmt -d .agents/setup bench/sizes.sh
+    shellcheck .agents/setup bench/sizes.sh
     cargo fmt --check --manifest-path test/oracle/rs/Cargo.toml
     cargo fmt --check --manifest-path bench/rust/Cargo.toml
     cargo fmt --check --manifest-path test/detect/rs/Cargo.toml
@@ -72,6 +74,7 @@ lint:
 [group("lint")]
 fmt:
     ziglint fmt {{ zig_dirs }}
+    shfmt -w .agents/setup bench/sizes.sh
     cargo fmt --manifest-path test/oracle/rs/Cargo.toml
     cargo fmt --manifest-path bench/rust/Cargo.toml
     cargo fmt --manifest-path test/detect/rs/Cargo.toml
