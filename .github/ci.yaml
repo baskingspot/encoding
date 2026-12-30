@@ -10,3 +10,5 @@ jobs:
   - recipe: test-zig
   - recipe: test-big-endian
   - recipe: test-aarch64
+  - recipe: doc-examples
+  - recipe: doc

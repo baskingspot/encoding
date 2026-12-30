@@ -1,8 +1,8 @@
 # encoding: Legacy text encodings in Zig with no C: the WHATWG Encoding Standard's Shift_JIS, GBK, Big5, EUC-KR, windows-125x, and the rest. `just --list` shows the recipes.
 # AGENTS.md holds the working conventions.
 
-markdown := "README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md docs/slop bench/README.md test/detect/README.md .github"
-zig_dirs := "src gen test bench/zig build.zig build.zig.zon bench/build.zig bench/build.zig.zon bench/io/build.zig bench/io/build.zig.zon bench/io/main.zig bench/io/size.zig bench/comptime/build.zig bench/comptime/build.zig.zon bench/comptime/size.zig"
+markdown := "README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md docs/content docs/config.toml docs/slop bench/README.md test/detect/README.md .github wrangler.jsonc"
+zig_dirs := "src gen test docs/examples bench/zig build.zig build.zig.zon bench/build.zig bench/build.zig.zon bench/io/build.zig bench/io/build.zig.zon bench/io/main.zig bench/io/size.zig bench/comptime/build.zig bench/comptime/build.zig.zon bench/comptime/size.zig"
 
 [private]
 default:
@@ -321,7 +321,7 @@ bench-rodata: bench-build
 
 [doc("Everything CI runs")]
 [group("ci")]
-ci: test bench-smoke check lint oracle wpt test-zig test-big-endian test-aarch64
+ci: test bench-smoke check lint oracle wpt test-zig test-big-endian test-aarch64 doc-examples doc
 
 # Detection (src/detect.zig, test/detect/README.md). The corpus, its
 # training text, and the test samples go under the gitignored zig-out/detect/.

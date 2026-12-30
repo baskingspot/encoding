@@ -168,7 +168,13 @@ test "convert whole buffers" {
     try testing.expectEqualSlices(u16, &.{ 'a', 'b' }, fatal.text);
     try testing.expectEqual(@as(?usize, 3), fatal.malformed);
 
-    const unmappable = try encoding.encodeFromUtf16(encoding.Encoder, .iso_8859_2, &.{ 'a', 0x20AC, 'b' }, &buf, .{ .mode = .fatal });
+    const unmappable = try encoding.encodeFromUtf16(
+        encoding.Encoder,
+        .iso_8859_2,
+        &.{ 'a', 0x20AC, 'b' },
+        &buf,
+        .{ .mode = .fatal },
+    );
     try testing.expectEqualStrings("a", unmappable.bytes);
     try testing.expectEqual(encoding.Encoded.Unmappable{ .code_point = 0x20AC, .end = 2 }, unmappable.unmappable.?);
 
@@ -225,11 +231,18 @@ test "fatal stream errors report the position" {
     var out_buf: [64]u8 = undefined;
     var out_writer: std.Io.Writer = .fixed(&out_buf);
     var writer_buf: [16]u8 = undefined;
-    var ew: encoding.EncodingWriter(encoding.Encoder) = .init(&out_writer, .init(.windows_1252, .{ .mode = .fatal }), &writer_buf);
+    var ew: encoding.EncodingWriter(encoding.Encoder) = .init(
+        &out_writer,
+        .init(.windows_1252, .{ .mode = .fatal }),
+        &writer_buf,
+    );
     try ew.interface.writeAll("ab\u{0100}c");
     try testing.expectError(error.WriteFailed, ew.interface.flush());
     try testing.expectEqualStrings("ab", out_writer.buffered());
-    try testing.expectEqual(encoding.EncodingWriter(encoding.Encoder).Unmappable{ .code_point = 0x100, .end = 4 }, ew.unmappable.?);
+    try testing.expectEqual(
+        encoding.EncodingWriter(encoding.Encoder).Unmappable{ .code_point = 0x100, .end = 4 },
+        ew.unmappable.?,
+    );
 }
 
 test "detect an encoding" {
