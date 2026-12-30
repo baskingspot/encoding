@@ -1,8 +1,9 @@
 # Third-party material
 
 What this repository includes from elsewhere, where it came from, and under
-what terms. Everything under `vendor/` is unmodified; each directory has a
-`SHA256SUMS` of its files, and `just check` verifies them.
+what terms. Everything under `vendor/` is unmodified from the revisions
+named below; each directory has a `SHA256SUMS` of its files, and `just check`
+verifies them.
 
 ## vendor/whatwg-encoding
 
@@ -24,13 +25,18 @@ the BSD 3-Clause License, `vendor/whatwg-encoding/LICENSE`. Copyright WHATWG
 The web-platform-tests encoding tests (`encoding/`) and the files they load
 (`resources/testharness.js`, `common/subset-tests.js`, `common/sab.js`), from
 [web-platform-tests/wpt](https://github.com/web-platform-tests/wpt) at commit
-`4e3292cf4dbfd512ec6104a9d3644eecb886a010` (2026-11-02). `just wpt` runs them
-against the package built as WebAssembly.
+`4e3292cf4dbfd512ec6104a9d3644eecb886a010` (2026-11-02), with
+`encoding/textdecoder-mistakes.any.js` and
+`encoding/textdecoder-fatal-streaming.any.js` updated from commit
+`f0045110fe5cd9736dbd4dee58ede80b0a753ef3` (2026-11-20, "Reset TextDecoder when
+decode() throws"; the WHATWG change is
+[7d2e3e08](https://github.com/whatwg/encoding/commit/7d2e3e08e11f57ba1b080390b490d53648c6f69c)).
+`just wpt` runs them against the package built as WebAssembly.
 
 License: 3-Clause BSD, `vendor/wpt/LICENSE.md`. Copyright web-platform-tests
 contributors.
 
-`SHA256SUMS`: `ee860b7640134c2cdc75f93947ceb9613c7584e1ec823fc1734e384964bc0b5b`
+`SHA256SUMS`: `0030f8e555150dcb005ca08113bb63f469407f6154d9dd4ed1b124cd2277b00d`
 
 ## vendor/unicode
 

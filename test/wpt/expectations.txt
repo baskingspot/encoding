@@ -8,6 +8,3 @@ SKIP encoding/idlharness.any.js -- WebIDL interface objects; the shim's classes 
 SKIP encoding/streams/invalid-realm.window.js -- needs a second browsing context to detach
 SKIP encoding/streams/realms.window.js -- needs srcdoc iframes as separate realms and postMessage between them
 SKIP encoding/legacy-mb-japanese/iso-2022-jp/iso2022jp-encode-form-errors-stateful.html -- needs a data: URL document that runs script and posts a message to its parent
-
-# Tests that contradict the standard, which wins.
-FAIL encoding/textdecoder-mistakes.any.js :: fatal stream: utf-8 -- expects a fatal streaming error to drop the unread input; the standard's decode() keeps it in the I/O queue, so the next call reads 0xEF and throws

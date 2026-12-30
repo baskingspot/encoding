@@ -171,9 +171,6 @@ function installShim(g, lib) {
     #ignoreBOM;
     #h = -1;
     #noFlush = false;
-    // What a fatal error left unread in a streaming call, which the
-    // standard keeps in the decoder's I/O queue for the next call.
-    #queued = new Uint8Array(0);
     constructor(label = "utf-8", options = undefined) {
       const o = dict(options);
       const fatal = Boolean(o.fatal);
@@ -206,16 +203,11 @@ function installShim(g, lib) {
         // The standard's TextDecoder removes the encoding's own byte
         // order mark unless told to ignore it, and sniffs no other.
         this.#h = lib.decoderNew(this.#enc, this.#fatal, this.#ignoreBOM || !isUtf(this.#name) ? 2 : 1);
-        this.#queued = new Uint8Array(0);
       }
       this.#noFlush = stream;
-      const queued = new Uint8Array(this.#queued.length + bytes.length);
-      queued.set(this.#queued);
-      queued.set(bytes, this.#queued.length);
-      this.#queued = new Uint8Array(0);
       let r;
       try {
-        r = lib.decode(this.#h, queued, !stream);
+        r = lib.decode(this.#h, bytes, !stream);
       } finally {
         if (!stream) {
           lib.decoderFree(this.#h);
@@ -223,7 +215,9 @@ function installShim(g, lib) {
         }
       }
       if (r.error) {
-        if (stream) this.#queued = r.rest.slice();
+        // The standard resets the decoder when decode() throws: the next
+        // call starts fresh, with an empty queue and BOM handling reset.
+        this.#noFlush = false;
         throw new TypeError("The encoded data was not valid.");
       }
       return r.text;
