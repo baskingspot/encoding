@@ -46,7 +46,7 @@ Not implemented:
 ## Install
 
 ```sh
-zig fetch --save git+https://github.com/baskingspot/encoding
+zig fetch --save https://baskingspot.dev/encoding/v0.1.0.tar.gz
 ```
 
 Add the module to your build:
