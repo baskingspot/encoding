@@ -15,7 +15,7 @@ test:
 
 # single_byte.zig picks its block lookup from the CPU at compile time, and
 # only with LLVM: baseline has none, v2 SSSE3, v3 AVX2, v4 AVX-512.
-[doc("Every test built by zig: with its own Debug backend, then with LLVM for each x86-64 level this machine runs")]
+[doc("Every test built by zig: with its own Debug backend, then with LLVM for each x86-64 level this machine runs with run-time dispatch off")]
 [group("test")]
 test-zig:
     #!/usr/bin/env bash
@@ -27,6 +27,20 @@ test-zig:
         echo "== $cpu"
         zig build test -Dllvm -Dcpu="$cpu" -Ddispatch=false
     done
+
+# The x86-64 baseline build with utf's default run-time SIMD dispatch. The
+# test-zig lanes turn dispatch off, so this covers the default kernels.
+[doc("Every test built for x86-64 baseline with the default run-time SIMD dispatch")]
+[group("test")]
+test-dispatch:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "$(uname -m)" != x86_64 ]; then
+        echo "test-dispatch: not an x86-64 host, skipped" >&2
+        exit 0
+    fi
+    echo "== baseline (default dispatch)"
+    zig build test -Dllvm -Dcpu=baseline
 
 [doc("Every test on big-endian s390x under qemu")]
 [group("test")]
@@ -321,7 +335,7 @@ bench-rodata: bench-build
 
 [doc("Everything CI runs")]
 [group("ci")]
-ci: test bench-smoke check lint oracle wpt test-zig test-big-endian test-aarch64 doc-examples doc
+ci: test bench-smoke check lint oracle wpt test-zig test-dispatch test-big-endian test-aarch64 doc-examples doc
 
 # Detection (src/detect.zig, test/detect/README.md). The corpus, its
 # training text, and the test samples go under the gitignored zig-out/detect/.

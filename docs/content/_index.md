@@ -14,7 +14,7 @@ Decoders and encoders stream: they take input in as many pieces as it comes, wri
 - [Whole-buffer conversions](#whole-buffer-conversions): `decodeToUtf8`, `decodeToUtf16`, `encodeFromUtf8`, and `encodeFromUtf16` convert one buffer with a size from the type's max-length call, or return `error.NoSpaceLeft`.
 - [Streams](#streams): `DecodingReader` and `EncodingWriter` adapt `std.Io.Reader` and `std.Io.Writer`, with fatal positions in `malformed` or `unmappable`.
 - [Detection](#detection): `Detector` scores unlabeled bytes as they arrive and returns a confidence-ranked `guess` or `guesses`, with `Hints` for top-level domain, language, and UTF-8.
-- [Correctness](#correctness): web-platform-tests, the encoding_rs differential, reference codecs, and the qemu targets that test big-endian and aarch64 paths.
+- [Correctness](#correctness): web-platform-tests, the encoding_rs differential, reference codecs, x86-64 dispatch, and the qemu targets that test big-endian and aarch64 paths.
 - [Performance](#performance): 3.60x encoding_rs geometric mean over 6,688 rows, the slower rows, other libraries, other CPUs, table size, and detection scores.
 - [Limits](#limits): the encodings, features, and detector cases that are not implemented.
 
@@ -315,7 +315,7 @@ The Encoding Standard is the specification, word for word: its decoder and encod
 
 ## Web-platform-tests
 
-The browsers' encoding tests run against the package built as WebAssembly, behind a small `TextDecoder` and `TextEncoder` shim that calls `decodeToUtf16` and `encodeFromUtf16`. 1,139,868 subtests pass and none fail. Twelve files are skipped: four reftests, two crash tests, a data page another test loads, and five tests that need a server, real frames, or WebIDL interface objects.
+The browsers' encoding tests run against the package built as WebAssembly, behind a small `TextDecoder` and `TextEncoder` shim that calls `decodeToUtf16` and `encodeFromUtf16`; `TextEncoderStream` joins split surrogates in JavaScript, so the run does not exercise split-character encoding. 1,139,868 subtests pass and none fail. Twelve files are skipped: four reftests, two crash tests, a data page another test loads, and five tests that need a server, real frames, or WebIDL interface objects.
 
 ## encoding_rs
 
@@ -324,6 +324,10 @@ Every decoder in the standard is compared with encoding_rs on generated input, o
 ## Reference codecs
 
 The tests hold a second set of codecs, written from the standard's text without the package's source, as plain and slow as the standard. Every codec is compared with them on generated input: any split into calls and any size of output buffer must give the same output and the same errors. An error's position must match, or be the start of the call that reports it when earlier calls read past it. `just fuzz` runs the same tests with new seeds for as long as you give it. Decoders read untrusted bytes, so they keep Zig's safety checks on in safe builds.
+
+## x86-64 dispatch
+
+On x86-64, the tests run for each CPU level the machine runs with run-time dispatch off, and for baseline with the default run-time dispatch, so both the fixed-level kernels and the dispatched set are tested.
 
 ## Big-endian and aarch64
 

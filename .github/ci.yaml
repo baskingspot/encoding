@@ -8,6 +8,7 @@ jobs:
   - recipe: oracle
   - recipe: wpt
   - recipe: test-zig
+  - recipe: test-dispatch
   - recipe: test-big-endian
   - recipe: test-aarch64
   - recipe: doc-examples

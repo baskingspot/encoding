@@ -31,7 +31,7 @@ Releases are tagged, from v0.1.0. Before 1.0 a minor release can change the API;
 - [Whole-buffer conversions](https://baskingspot.dev/encoding/#whole-buffer-conversions): `decodeToUtf8`, `decodeToUtf16`, `encodeFromUtf8`, and `encodeFromUtf16` convert one buffer with a size from the type's max-length call, or return `error.NoSpaceLeft`.
 - [Streams](https://baskingspot.dev/encoding/#streams): `DecodingReader` and `EncodingWriter` adapt `std.Io.Reader` and `std.Io.Writer`, with fatal positions in `malformed` or `unmappable`.
 - [Detection](https://baskingspot.dev/encoding/#detection): `Detector` scores unlabeled bytes as they arrive and returns a confidence-ranked `guess` or `guesses`, with `Hints` for top-level domain, language, and UTF-8.
-- [Correctness](https://baskingspot.dev/encoding/#correctness): web-platform-tests, the encoding_rs differential, reference codecs, and the qemu targets that test big-endian and aarch64 paths.
+- [Correctness](https://baskingspot.dev/encoding/#correctness): web-platform-tests, the encoding_rs differential, reference codecs, x86-64 dispatch, and the qemu targets that test big-endian and aarch64 paths.
 - [Performance](https://baskingspot.dev/encoding/#performance): 3.60x encoding_rs geometric mean over 6,688 rows, the slower rows, other libraries, other CPUs, table size, and detection scores.
 
 Not implemented:
@@ -74,7 +74,7 @@ exe.root_module.addImport("encoding", encoding.module("encoding"));
 just ci
 ```
 
-Direnv loads the dev shell from `.envrc`, which provides the toolchain, Rust, Go, Node, qemu, and the site tools. `just` lists the recipes, and `just ci` runs what CI runs: the tests built by `bs`, the same tests built by Zig for each x86-64 level the machine runs, with run-time dispatch off, and for big-endian s390x and aarch64 under qemu, lint, the table check, the differential against encoding_rs, web-platform-tests, the benchmark smoke run, the guide's examples, and the docs build. Tests build in Debug.
+Direnv loads the dev shell from `.envrc`, which provides the toolchain, Rust, Go, Node, qemu, and the site tools. `just` lists the recipes, and `just ci` runs what CI runs: the tests built by `bs`, the same tests built by Zig for each x86-64 level the machine runs with run-time dispatch off, the baseline x86-64 build with the default run-time dispatch, and the tests for big-endian s390x and aarch64 under qemu, lint, the table check, the differential against encoding_rs, web-platform-tests, the benchmark smoke run, the guide's examples, and the docs build. Tests build in Debug.
 
 `just bench-compare` benchmarks against encoding_rs, ICU, glibc iconv, GNU libiconv, and Go's x/text; `just detect-score` scores the detector against chardetng and uchardet. `just fuzz` runs the generated tests with new seeds. `just doc-examples` runs the guide examples as a separate consumer, `just guide` serves the guide with live reload, and `just doc` builds the site into `zig-out/site/encoding/`.
 
