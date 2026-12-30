@@ -493,3 +493,33 @@ bench-io ROUNDS="12" CPU="3":
 [group("bench")]
 bench-io-sizes:
     bench/sizes.sh io
+
+[doc("Compile and run the guide examples as a separate consumer of the package")]
+[group("docs")]
+doc-examples:
+    cd docs/examples && zig build test --summary all
+
+[doc("Build the site into zig-out/site/encoding/: the guide (Zola, from docs/) and the API reference (docgen JSON, rendered by the theme's api.html) under api/. The router in baskingspot/site serves /encoding/... from it")]
+[group("docs")]
+doc: api
+    baskingspot-docs build encoding
+
+[doc("Edit the guide with live reload (http://127.0.0.1:1111), API reference included")]
+[group("docs")]
+guide: api
+    baskingspot-docs serve encoding
+
+# The API reference data. docgen and jq come from the baskingspot flake's
+# docs shell, so this is not a Zig build dependency. The root supplies the
+# public names; merge-api.jq copies members to the type aliases because
+# docgen does not expand an alias that calls a type function.
+[private]
+api:
+    docgen --root src/root.zig --title encoding --repo-url https://github.com/baskingspot/encoding --rev main --format json --out docs/data/core
+    jq -f docs/merge-api.jq docs/data/core/api.json > docs/data/api.json
+    rm -r docs/data/core
+
+[doc("Deploy the rendered docs to Cloudflare as an assets-only Worker (config in wrangler.jsonc). Needs CLOUDFLARE_API_TOKEN in the environment, plus CLOUDFLARE_ACCOUNT_ID if the token can see more than one account")]
+[group("docs")]
+doc-deploy: doc
+    wrangler deploy
