@@ -12,12 +12,14 @@
 //! A decode call reads as much of `src` as it can and stops when the input
 //! is empty, when the next character does not fit in `dst` (`output_full`:
 //! call again with the unread input and more room), or in fatal mode at an
-//! error (`malformed`). Every call writes whole characters, so each call's
-//! output is well-formed UTF-8 or UTF-16 by itself. Splitting the input
-//! anywhere gives the same output as one call. A `dst` of at least
-//! `maxUtf8Len(src.len)` (or `maxUtf16Len`) always takes the whole input,
-//! and one of four bytes (two units) always makes progress. Set `last` on
-//! the call with the end of the stream; then discard the decoder.
+//! error (`malformed`). In fatal mode a malformed sequence that spans calls
+//! can end up to three bytes before the position reported. Every call writes
+//! whole characters, so `dst[0..written]` is well-formed UTF-8 or UTF-16 by
+//! itself; bytes past `written` are unspecified. Splitting the input anywhere
+//! gives the same output as one call. A `dst` of at least `maxUtf8Len(src.len)`
+//! (or `maxUtf16Len`) always takes the whole input, and one of four bytes
+//! (two units) always makes progress. Set `last` on the call with the end of
+//! the stream; then discard the decoder.
 //!
 //! The encoder is the standard's encoder for the encoding's output
 //! encoding: UTF-8 for replacement, UTF-16BE, and UTF-16LE. Ill-formed

@@ -22,14 +22,17 @@ pub const DecodeStatus = enum(u8) {
     /// The next character does not fit in what is left of `dst`. Call
     /// again with the unread input and more room.
     output_full,
-    /// Fatal mode only: the input holds an error. The malformed sequence
-    /// ends at `read` (it may have started in an earlier call), and the
-    /// decoder can go on from there with the rest of the input.
+    /// Fatal mode only: the input holds an error. A malformed sequence
+    /// that spans calls can end up to three bytes before the position
+    /// reported: the decoder holds bytes from an earlier call, reports
+    /// the error at the start of this call, and reads those bytes again.
+    /// The decoder can go on from there with the rest of the input.
     malformed,
 };
 
 /// What a decode call did: how many bytes of `src` it read, how many code
-/// units of `dst` it wrote, and why it stopped.
+/// units of `dst` it wrote, and why it stopped. `dst` past `written` is
+/// unspecified; a call may write a whole block past `written`.
 pub const DecodeResult = struct {
     status: DecodeStatus,
     read: usize,
@@ -53,7 +56,8 @@ pub const EncodeStatus = enum(u8) {
 };
 
 /// What an encode call did: how many code units of `src` it read, how
-/// many bytes of `dst` it wrote, and why it stopped.
+/// many bytes of `dst` it wrote, and why it stopped. `dst` past `written`
+/// is unspecified; a call may write a whole block past `written`.
 pub const EncodeResult = struct {
     status: EncodeStatus,
     read: usize,
