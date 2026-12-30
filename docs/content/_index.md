@@ -315,7 +315,7 @@ The Encoding Standard is the specification, word for word: its decoder and encod
 
 ## Web-platform-tests
 
-The browsers' encoding tests run against the package built as WebAssembly, behind a small `TextDecoder` and `TextEncoder` shim. 1,139,861 subtests pass. One fails, where the test expects a fatal streaming error to drop the unread input and the standard keeps it. Twelve files are skipped: five need a browser or a server, and seven are reftests or manual pages.
+The browsers' encoding tests run against the package built as WebAssembly, behind a small `TextDecoder` and `TextEncoder` shim that calls `decodeToUtf16` and `encodeFromUtf16`. 1,139,868 subtests pass and none fail. Twelve files are skipped: four reftests, two crash tests, a data page another test loads, and five tests that need a server, real frames, or WebIDL interface objects.
 
 ## encoding_rs
 
