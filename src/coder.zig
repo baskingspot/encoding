@@ -526,7 +526,7 @@ pub fn Encoder(comptime set: Set) type {
                         .incomplete => if (!last) {
                             @memcpy(e.pending[0..n], buf[0..n]);
                             e.pending_len = @intCast(n);
-                            return Result.init(.input_empty, src.len, 0);
+                            return .init(.input_empty, src.len, 0);
                         },
                         // The byte that broke the sequence is read again.
                         .invalid => |k| {

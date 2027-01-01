@@ -6,6 +6,7 @@
 //! adapter over the same type.
 
 const std = @import("std");
+const Io = std.Io;
 
 const variant = @import("options").variant;
 
@@ -18,9 +19,9 @@ var out_buf: [4 << 16]u8 = undefined;
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     var stdout_buf: [4096]u8 = undefined;
-    var stdout = std.Io.File.stdout().writerStreaming(io, &stdout_buf);
+    var stdout = Io.File.stdout().writerStreaming(io, &stdout_buf);
     var stdin_buf: [4096]u8 = undefined;
-    var stdin = std.Io.File.stdin().readerStreaming(io, &stdin_buf);
+    var stdin = Io.File.stdin().readerStreaming(io, &stdin_buf);
     const r = &stdin.interface;
     const w = &stdout.interface;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
@@ -103,7 +104,7 @@ fn forLabel(label: []const u8) !enc.Encoding {
     return enc.Encoding.forLabel(label) orelse error.UnknownLabel;
 }
 
-fn whole(r: *std.Io.Reader) ![]const u8 {
+fn whole(r: *Io.Reader) ![]const u8 {
     return in_buf[0..try r.readSliceShort(&in_buf)];
 }
 
@@ -120,7 +121,7 @@ fn direct(coder: anytype, src: []const u8) ![]const u8 {
 
 /// Stdin to stdout in chunks with `coder`, as a loop over the streaming
 /// calls does.
-fn stream(coder: anytype, r: *std.Io.Reader, w: *std.Io.Writer) !void {
+fn stream(coder: anytype, r: *Io.Reader, w: *Io.Writer) !void {
     var c = coder;
     var chunk: [4096]u8 = undefined;
     while (true) {

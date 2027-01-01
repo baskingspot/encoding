@@ -3,7 +3,7 @@
 //! this checkout. Run from this directory, or through `just bench-io` and
 //! `just bench-io-sizes`:
 //!
-//!     zig build bench                 bench-io, ReleaseFast, into zig-out/bin
+//!     zig build bench                 bench-io, fast, into zig-out/bin
 //!     zig build sizes -Doptimize=M    the link-size programs, into zig-out/bin/size-*
 
 const std = @import("std");

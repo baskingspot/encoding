@@ -1,6 +1,6 @@
 //! The benchmark harness's Zig programs (bench/README.md), a build of its
 //! own so the package's build and fetch graph never see them. The package's
-//! arm is ReleaseFast, for the host CPU unless `-Dcpu` says otherwise. The
+//! arm is fast, for the host CPU unless `-Dcpu` says otherwise. The
 //! Rust, C, and Go arms are built by the justfile with their own toolchains.
 
 const std = @import("std");

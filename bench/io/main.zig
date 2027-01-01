@@ -12,6 +12,7 @@
 //! that every arm of a row writes the same number of bytes before timing.
 
 const std = @import("std");
+const Io = std.Io;
 const mem = std.mem;
 const linux = std.os.linux;
 
@@ -126,9 +127,9 @@ fn loopDecode(e: Encoding, src: []const u8, out: []u8) usize {
 }
 
 fn readerDecode(e: Encoding, src: []const u8, out: []u8) usize {
-    var input: std.Io.Reader = .fixed(src);
+    var input: Io.Reader = .fixed(src);
     var dr: encoding.DecodingReader(encoding.Decoder) = .init(&input, .init(e, .{ .bom = .keep }), &.{});
-    var sink: std.Io.Writer.Discarding = .init(out[0..4096]);
+    var sink: Io.Writer.Discarding = .init(out[0..4096]);
     return dr.interface.streamRemaining(&sink.writer) catch 0;
 }
 
@@ -156,7 +157,7 @@ fn writerEncode64(e: Encoding, src: []const u8, out: []u8) usize {
 /// Writes `src` in pieces of `piece` bytes to an `EncodingWriter` with a
 /// 4 KiB buffer.
 inline fn writerEncodeIn(e: Encoding, src: []const u8, out: []u8, piece: usize) usize {
-    var sink: std.Io.Writer.Discarding = .init(out[0..4096]);
+    var sink: Io.Writer.Discarding = .init(out[0..4096]);
     var buf: [4096]u8 = undefined;
     var ew: encoding.EncodingWriter(encoding.Encoder) = .init(&sink.writer, .init(e, .{}), &buf);
     var i: usize = 0;
@@ -196,9 +197,9 @@ const Row = struct {
     iters: u64 = 0,
 };
 
-fn load(gpa: mem.Allocator, io: std.Io, e: Encoding, file: []const u8, op: Op) ![]const u8 {
+fn load(gpa: mem.Allocator, io: Io, e: Encoding, file: []const u8, op: Op) ![]const u8 {
     const path = try gpa.print(corpus ++ "/{s}/{s}", .{ e.name(), file });
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited);
+    const bytes = try Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited);
     if (op != .encode_utf16) return bytes;
     const u = try gpa.alignedAlloc(u16, .of(u16), bytes.len);
     const n = try std.unicode.utf8ToUtf16Le(u, bytes);
@@ -298,10 +299,10 @@ pub fn main(init: std.process.Init) !u8 {
         }
         std.debug.print("round {d} of {d}\n", .{ round, rounds });
     }
-    try std.Io.Dir.cwd().createDirPath(io, out_dir);
+    try Io.Dir.cwd().createDirPath(io, out_dir);
     for (arm_names, 0..) |name, a| {
         const path = try gpa.print("{s}/{s}.txt", .{ out_dir, name });
-        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = files[a].items });
+        try Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = files[a].items });
     }
     return 0;
 }

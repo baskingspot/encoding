@@ -33,8 +33,11 @@
 //! of its languages cheaper, which decides short or ambiguous input.
 
 const std = @import("std");
+const ascii = std.ascii;
 const assert = std.debug.assert;
 const print = std.debug.print;
+const math = std.math;
+const mem = std.mem;
 const testing = std.testing;
 
 const coder = @import("coder.zig");
@@ -148,7 +151,7 @@ pub fn DetectorWith(comptime tables: type) type {
             @setEvalBranchQuota(100_000);
             var list: []const Encoding = &.{ .utf_8, .iso_2022_jp };
             for (scored_cjk ++ sb_encodings) |e| {
-                if (std.mem.findScalar(Encoding, list, e) == null) list = list ++ .{e};
+                if (mem.findScalar(Encoding, list, e) == null) list = list ++ .{e};
             }
             break :blk list[0..list.len].*;
         };
@@ -323,13 +326,13 @@ pub fn DetectorWith(comptime tables: type) type {
             // Each encoding's cost in bits: the probabilities of its
             // languages, each a share of it, added up; infinity for one
             // that cannot be the answer.
-            const inf = std.math.inf(f64);
+            const inf = math.inf(f64);
             var cost: [candidates.len]f64 = @splat(inf);
             const seen_bytes = bitmask(@as(@Vector(128, u32), d.bytes) != @as(@Vector(128, u32), @splat(0)));
             inline for (sb_encodings, 0..) |e, c| {
                 const g = groups[sb[c].group];
                 const at = comptime indexOf(e);
-                const share = comptime std.math.log2(@as(f64, @floatFromInt(languagesOf(e))));
+                const share = comptime math.log2(@as(f64, @floatFromInt(languagesOf(e))));
                 const pairs = @as(f64, @floatFromInt(d.costs[c])) / unit;
                 // How many characters of each class the encoding read, and
                 // which classes it read: few, on short input.
@@ -357,9 +360,9 @@ pub fn DetectorWith(comptime tables: type) type {
                 // too unlikely to change the sum.
                 var total: f64 = 0;
                 for (lang_cost) |lc| {
-                    if (lc - best < 40) total += std.math.exp2(best - lc);
+                    if (lc - best < 40) total += math.exp2(best - lc);
                 }
-                cost[at] = addProbabilities(cost[at], best - std.math.log2(total));
+                cost[at] = addProbabilities(cost[at], best - math.log2(total));
             }
             inline for (scored_cjk, 0..) |e, j| {
                 if (d.alive[2 + j]) {
@@ -394,7 +397,7 @@ pub fn DetectorWith(comptime tables: type) type {
                 order[n] = i;
                 n += 1;
             };
-            std.mem.sort(usize, order[0..n], &cost, struct {
+            mem.sort(usize, order[0..n], &cost, struct {
                 fn lt(cs: *const [candidates.len]f64, a: usize, b: usize) bool {
                     if (cs[a] != cs[b]) return cs[a] < cs[b];
                     return a < b;
@@ -404,7 +407,7 @@ pub fn DetectorWith(comptime tables: type) type {
             var p: [candidates.len]f64 = undefined;
             var total: f64 = 0;
             for (p[0..n], order[0..n]) |*pi, i| {
-                pi.* = std.math.exp2(min - cost[i]);
+                pi.* = math.exp2(min - cost[i]);
                 total += pi.*;
             }
             const m = @min(n, out.len);
@@ -425,8 +428,8 @@ pub fn DetectorWith(comptime tables: type) type {
         /// The cost of either of two events, from their costs, in bits.
         fn addProbabilities(a: f64, b: f64) f64 {
             const lo = @min(a, b);
-            if (@max(a, b) == std.math.inf(f64)) return lo;
-            return lo - std.math.log2(1 + std.math.exp2(lo - @max(a, b)));
+            if (@max(a, b) == math.inf(f64)) return lo;
+            return lo - math.log2(1 + math.exp2(lo - @max(a, b)));
         }
 
         /// How many languages a single-byte encoding's models cover.
@@ -441,7 +444,7 @@ pub fn DetectorWith(comptime tables: type) type {
 
         fn indexOf(e: Encoding) usize {
             @setEvalBranchQuota(100_000);
-            return std.mem.findScalar(Encoding, &candidates, e).?;
+            return mem.findScalar(Encoding, &candidates, e).?;
         }
 
         /// The languages and groups (single-byte, then CJK models) the
@@ -454,10 +457,10 @@ pub fn DetectorWith(comptime tables: type) type {
             fn of(hints: Hints) Hinted {
                 var h: Hinted = .{};
                 if (hints.tld) |host| {
-                    const t = std.mem.trimEnd(u8, host, "."); // "example.jp." is absolute
-                    const label = if (std.mem.findScalarLast(u8, t, '.')) |dot| t[dot + 1 ..] else t;
+                    const t = mem.trimEnd(u8, host, "."); // "example.jp." is absolute
+                    const label = if (mem.findScalarLast(u8, t, '.')) |dot| t[dot + 1 ..] else t;
                     for (tld_languages) |pair| {
-                        if (std.ascii.eqlIgnoreCase(pair[0], label)) {
+                        if (ascii.eqlIgnoreCase(pair[0], label)) {
                             h.add(0, pair[1]);
                             break;
                         }
@@ -470,7 +473,7 @@ pub fn DetectorWith(comptime tables: type) type {
             fn add(h: *Hinted, i: usize, key: []const u8) void {
                 const g = groupOf(key) orelse return;
                 const trained = for (tables.languages) |l| {
-                    if (std.ascii.eqlIgnoreCase(l.tag, key)) break true;
+                    if (ascii.eqlIgnoreCase(l.tag, key)) break true;
                 } else false;
                 if (trained and g < groups.len) h.tags[i] = key else h.groups[i] = g;
             }
@@ -480,7 +483,7 @@ pub fn DetectorWith(comptime tables: type) type {
                 var n: i64 = 0;
                 for (h.groups) |g| n += @intFromBool(g == group);
                 if (tag) |t| for (h.tags) |ht| {
-                    if (ht) |x| n += @intFromBool(std.ascii.eqlIgnoreCase(x, t));
+                    if (ht) |x| n += @intFromBool(ascii.eqlIgnoreCase(x, t));
                 };
                 return n;
             }
@@ -489,12 +492,12 @@ pub fn DetectorWith(comptime tables: type) type {
         /// The index of the group a language tag's language is written in.
         fn groupOf(tag: []const u8) ?usize {
             const name = for (tables.languages) |l| {
-                if (std.ascii.eqlIgnoreCase(l.tag, tag)) break l.group;
+                if (ascii.eqlIgnoreCase(l.tag, tag)) break l.group;
             } else for (language_aliases) |a| {
-                if (std.ascii.eqlIgnoreCase(a[0], tag)) break a[1];
+                if (ascii.eqlIgnoreCase(a[0], tag)) break a[1];
             } else return null;
-            for (groups, 0..) |g, i| if (std.mem.eql(u8, g.name, name)) return i;
-            for (tables.cjk, 0..) |m, i| if (std.mem.eql(u8, m.group, name)) return groups.len + i;
+            for (groups, 0..) |g, i| if (mem.eql(u8, g.name, name)) return i;
+            for (tables.cjk, 0..) |m, i| if (mem.eql(u8, m.group, name)) return groups.len + i;
             return null;
         }
     };
@@ -504,21 +507,21 @@ pub fn DetectorWith(comptime tables: type) type {
 /// but "zh-hans" or "zh-hant" for Chinese and "sr-latn" for Serbian in
 /// Latin script.
 fn languageKey(tag: []const u8) []const u8 {
-    var it = std.mem.tokenizeAny(u8, tag, "-_");
+    var it = mem.tokenizeAny(u8, tag, "-_");
     const primary = it.next() orelse return "";
     var traditional = false;
     var latin = false;
     while (it.next()) |sub| {
         // A script says more than the region after it: "zh-Hans-HK". What
         // follows a singleton is an extension or private use.
-        if (sub.len == 1 or std.ascii.eqlIgnoreCase(sub, "hans")) break;
+        if (sub.len == 1 or ascii.eqlIgnoreCase(sub, "hans")) break;
         for ([_][]const u8{ "hant", "tw", "hk", "mo" }) |t| {
-            traditional = traditional or std.ascii.eqlIgnoreCase(sub, t);
+            traditional = traditional or ascii.eqlIgnoreCase(sub, t);
         }
-        latin = latin or std.ascii.eqlIgnoreCase(sub, "latn");
+        latin = latin or ascii.eqlIgnoreCase(sub, "latn");
     }
-    if (std.ascii.eqlIgnoreCase(primary, "zh")) return if (traditional) "zh-hant" else "zh-hans";
-    if (std.ascii.eqlIgnoreCase(primary, "sr") and latin) return "sr-latn";
+    if (ascii.eqlIgnoreCase(primary, "zh")) return if (traditional) "zh-hant" else "zh-hans";
+    if (ascii.eqlIgnoreCase(primary, "sr") and latin) return "sr-latn";
     return primary;
 }
 

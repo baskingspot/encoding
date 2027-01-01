@@ -19,6 +19,8 @@
 //! encoder for is a `# SKIP` line.
 
 const std = @import("std");
+const debug = std.debug;
+const heap = std.heap;
 const Io = std.Io;
 const mem = std.mem;
 
@@ -91,7 +93,7 @@ fn offsetEnv(environ: *const std.process.Environ.Map, name: []const u8, default:
     const v = environ.get(name) orelse return default;
     const off = try std.fmt.parseInt(usize, v, 10);
     if (off >= 4096 or off % 4 != 0) {
-        std.debug.print("bench-zig: {s} must be a multiple of 4 under 4096\n", .{name});
+        debug.print("bench-zig: {s} must be a multiple of 4 under 4096\n", .{name});
         return error.BadOffset;
     }
     return off;
@@ -107,14 +109,14 @@ const Placed = struct {
 
     fn init(len: usize, off: usize) !Placed {
         const size = (off + len + page) / page * page;
-        const ptr = std.heap.page_allocator.rawAlloc(size, .fromByteUnits(page), @returnAddress()) orelse
+        const ptr = heap.page_allocator.rawAlloc(size, .fromByteUnits(page), @returnAddress()) orelse
             return error.OutOfMemory;
         const mapping: []align(page) u8 = @alignCast(ptr[0..size]);
         return .{ .mapping = mapping, .bytes = @alignCast(mapping[off..][0..len]) };
     }
 
     fn deinit(p: Placed) void {
-        std.heap.page_allocator.rawFree(p.mapping, .fromByteUnits(page), @returnAddress());
+        heap.page_allocator.rawFree(p.mapping, .fromByteUnits(page), @returnAddress());
     }
 
     /// Writes every page of the mapping but the data's bytes: a masked load
@@ -156,9 +158,9 @@ const Input = struct {
     }
 };
 
-fn encodings(io: Io, gpa: mem.Allocator) ![]const []const u8 {
+fn encodings(gpa: mem.Allocator, io: Io) ![]const []const u8 {
     const text = Io.Dir.cwd().readFileAlloc(io, "bench/encodings.tsv", gpa, .unlimited) catch |err| {
-        std.debug.print("bench-zig: open bench/encodings.tsv: {t} (run from the repository root)\n", .{err});
+        debug.print("bench-zig: open bench/encodings.tsv: {t} (run from the repository root)\n", .{err});
         return err;
     };
     var list: std.ArrayList([]const u8) = .empty;
@@ -173,11 +175,11 @@ fn encodings(io: Io, gpa: mem.Allocator) ![]const []const u8 {
 /// Every input of an encoding, smallest first, then by name. The files are
 /// read with `scratch` and freed once placed, so that only the placed
 /// inputs count in RSS.
-fn load(name: []const u8, io: Io, gpa: mem.Allocator) ![]Input {
-    const scratch = std.heap.smp_allocator;
+fn load(name: []const u8, gpa: mem.Allocator, io: Io) ![]Input {
+    const scratch = heap.smp_allocator;
     const path = try gpa.print(corpus ++ "/{s}", .{name});
     var dir = Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| {
-        std.debug.print("bench-zig: open {s}: {t} (run `just bench-corpus`)\n", .{ path, err });
+        debug.print("bench-zig: open {s}: {t} (run `just bench-corpus`)\n", .{ path, err });
         return err;
     };
     defer dir.close(io);
@@ -242,7 +244,7 @@ fn row(b: *testingx.B) !void {
 
 /// `serve`: one row per request line, `OP ENCODING INPUT N`, until stdin
 /// ends. The requested encoding's inputs stay loaded until another is.
-fn serve(io: Io, gpa: mem.Allocator, defaults: testingx.Options, w: *Io.Writer) !void {
+fn serve(gpa: mem.Allocator, io: Io, defaults: testingx.Options, w: *Io.Writer) !void {
     var buf: [4096]u8 = undefined;
     var stdin = Io.File.stdin().readerStreaming(io, &buf);
     var loaded: []const u8 = "";
@@ -257,12 +259,12 @@ fn serve(io: Io, gpa: mem.Allocator, defaults: testingx.Options, w: *Io.Writer) 
             if (mem.eql(u8, o.arg, arg)) break i;
         } else return error.UnknownOperation;
         const e = coder(name, op) catch |err| {
-            std.debug.print("bench-zig: {s} {s}: {s}\n", .{ arg, name, why(err) });
+            debug.print("bench-zig: {s} {s}: {s}\n", .{ arg, name, why(err) });
             return err;
         };
         if (!mem.eql(u8, loaded, name)) {
             for (ins) |in| in.deinit();
-            ins = try load(name, io, gpa);
+            ins = try load(name, gpa, io);
             loaded = try gpa.dupe(u8, name);
         }
         const in = for (ins) |in| {
@@ -280,8 +282,8 @@ fn serve(io: Io, gpa: mem.Allocator, defaults: testingx.Options, w: *Io.Writer) 
             _ = current_fn(e, current_in, current_out);
             options.benchtime = .{ .count = n };
         }
-        var r = try testingx.benchmark(std.heap.smp_allocator, io, row, options);
-        defer r.deinit(std.heap.smp_allocator);
+        var r = try testingx.benchmark(heap.smp_allocator, io, row, options);
+        defer r.deinit(heap.smp_allocator);
         const ns: f64 = @floatFromInt(r.t_ns);
         try w.print("Benchmark{s}/{s}/{s}\t{d}\t{d:.2} ns/op\t{d:.2} MB/s\n", .{
             ops[op].row, name, input, r.n, ns / @as(f64, @floatFromInt(r.n)), r.mbPerSec(),
@@ -295,7 +297,7 @@ pub fn main(init: std.process.Init) !u8 {
     const gpa = init.arena.allocator();
     const args = try init.minimal.args.toSlice(gpa);
     if (args.len < 2 or !(mem.eql(u8, args[1], "check") or mem.eql(u8, args[1], "serve"))) {
-        std.debug.print("usage: bench-zig check [OP...] | serve\n", .{});
+        debug.print("usage: bench-zig check [OP...] | serve\n", .{});
         return 2;
     }
     in_offset = try offsetEnv(init.environ_map, "BENCH_IN_OFFSET", in_offset);
@@ -308,7 +310,7 @@ pub fn main(init: std.process.Init) !u8 {
         var defaults: testingx.Options = .{};
         const ms = if (init.environ_map.get("BENCHTIME_MS")) |v| try std.fmt.parseInt(u64, v, 10) else 100;
         defaults.benchtime = .{ .duration_ns = ms * std.time.ns_per_ms };
-        try serve(io, gpa, defaults, w);
+        try serve(gpa, io, defaults, w);
         return 0;
     }
     var wanted: [ops.len]bool = @splat(args.len == 2);
@@ -316,12 +318,12 @@ pub fn main(init: std.process.Init) !u8 {
         const op = for (ops, 0..) |o, i| {
             if (mem.eql(u8, o.arg, arg)) break i;
         } else {
-            std.debug.print("bench-zig: unknown operation {s}\n", .{arg});
+            debug.print("bench-zig: unknown operation {s}\n", .{arg});
             return 2;
         };
         wanted[op] = true;
     }
-    for (try encodings(io, gpa)) |name| {
+    for (try encodings(gpa, io)) |name| {
         var ins: ?[]Input = null;
         defer if (ins) |list| for (list) |in| in.deinit();
         for (ops, 0..) |o, op| {
@@ -330,7 +332,7 @@ pub fn main(init: std.process.Init) !u8 {
                 try w.print("# SKIP Benchmark{s}/{s}: {s}\n", .{ o.row, name, why(err) });
                 continue;
             };
-            if (ins == null) ins = try load(name, io, gpa);
+            if (ins == null) ins = try load(name, gpa, io);
             for (ins.?) |in| {
                 const out = try output(op, in);
                 defer out.deinit();

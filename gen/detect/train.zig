@@ -28,7 +28,10 @@
 //! a class.
 
 const std = @import("std");
+const array_hash_map = std.array_hash_map;
 const Io = std.Io;
+const math = std.math;
+const mem = std.mem;
 
 const classes = @import("classes");
 const Cjk = classes.Cjk;
@@ -101,23 +104,23 @@ pub fn main(init: std.process.Init) !u8 {
     const gpa = init.arena.allocator();
     const args = try init.minimal.args.toSlice(gpa);
     if (args.len < 2) return usage();
-    const cwd = Io.Dir.cwd();
-    if (std.mem.eql(u8, args[1], "variant")) {
+    const cwd: Io.Dir = .cwd();
+    if (mem.eql(u8, args[1], "variant")) {
         if (args.len != 4) return usage();
         const v = for (variants) |v| {
-            if (std.mem.eql(u8, v.name, args[2])) break v;
+            if (mem.eql(u8, v.name, args[2])) break v;
         } else return usage();
         try cwd.writeFile(io, .{ .sub_path = args[3], .data = try generate(gpa, v.options) });
         return 0;
     }
     const text = try generate(gpa, .{});
-    if (std.mem.eql(u8, args[1], "write")) {
+    if (mem.eql(u8, args[1], "write")) {
         try cwd.writeFile(io, .{ .sub_path = out_path, .data = text });
         return 0;
     }
-    if (!std.mem.eql(u8, args[1], "check")) return usage();
+    if (!mem.eql(u8, args[1], "check")) return usage();
     const old = cwd.readFileAlloc(io, out_path, gpa, .limited(16 << 20)) catch "";
-    if (std.mem.eql(u8, old, text)) return 0;
+    if (mem.eql(u8, old, text)) return 0;
     std.debug.print("detect-train: {s} differs from what `just detect-gen` writes\n", .{out_path});
     return 1;
 }
@@ -127,7 +130,7 @@ fn usage() u8 {
     return 2;
 }
 
-fn readFile(gpa: std.mem.Allocator, path: []const u8) ![]const u8 {
+fn readFile(gpa: mem.Allocator, path: []const u8) ![]const u8 {
     return Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(256 << 20)) catch |err| {
         std.debug.print("detect-train: read {s}: {t} (run `just detect-corpus` from the repository root)\n", .{
             path, err,
@@ -137,13 +140,13 @@ fn readFile(gpa: std.mem.Allocator, path: []const u8) ![]const u8 {
 }
 
 /// The data rows of a TSV file, each split at tabs.
-fn rows(gpa: std.mem.Allocator, path: []const u8) ![]const []const []const u8 {
+fn rows(gpa: mem.Allocator, path: []const u8) ![]const []const []const u8 {
     var out: std.ArrayList([]const []const u8) = .empty;
-    var lines = std.mem.splitScalar(u8, try readFile(gpa, path), '\n');
+    var lines = mem.splitScalar(u8, try readFile(gpa, path), '\n');
     while (lines.next()) |line| {
         if (line.len == 0 or line[0] == '#') continue;
         var fields: std.ArrayList([]const u8) = .empty;
-        var it = std.mem.splitScalar(u8, line, '\t');
+        var it = mem.splitScalar(u8, line, '\t');
         while (it.next()) |f| try fields.append(gpa, f);
         try out.append(gpa, fields.items);
     }
@@ -163,7 +166,7 @@ const Group = struct {
         const pairs = [_][2][]const u8{
             .{ "Shift_JIS", "jis0208" }, .{ "EUC-KR", "euc-kr" }, .{ "GBK", "gb18030" }, .{ "Big5", "big5" },
         };
-        for (pairs) |p| if (std.mem.eql(u8, g.encodings[0], p[0])) return p[1];
+        for (pairs) |p| if (mem.eql(u8, g.encodings[0], p[0])) return p[1];
         return null;
     }
 
@@ -172,29 +175,29 @@ const Group = struct {
     }
 };
 
-fn readIndex(gpa: std.mem.Allocator, name: []const u8) ![]const index.Entry {
+fn readIndex(gpa: mem.Allocator, name: []const u8) ![]const index.Entry {
     const path = try gpa.print("vendor/whatwg-encoding/index-{s}.txt", .{name});
     for (path) |*c| c.* = std.ascii.toLower(c.*);
     return index.parse(gpa, try readFile(gpa, path), .whatwg);
 }
 
-fn loadGroups(gpa: std.mem.Allocator, o: Options) ![]const Group {
+fn loadGroups(gpa: mem.Allocator, o: Options) ![]const Group {
     const sources = try rows(gpa, "gen/detect/sources.tsv");
     var groups: std.ArrayList(Group) = .empty;
     for (try rows(gpa, "gen/detect/groups.tsv")) |r| {
         var encs: std.ArrayList([]const u8) = .empty;
-        var it = std.mem.splitScalar(u8, r[1], ',');
+        var it = mem.splitScalar(u8, r[1], ',');
         while (it.next()) |name| try encs.append(gpa, name);
         var langs: std.ArrayList([]const u8) = .empty;
         var texts: std.ArrayList([]const u8) = .empty;
         for (sources) |s| {
-            if (!std.mem.eql(u8, s[2], r[0])) continue;
+            if (!mem.eql(u8, s[2], r[0])) continue;
             try langs.append(gpa, s[0]);
             try texts.append(gpa, try readFile(gpa, try gpa.print("{s}/{s}.txt", .{ train_dir, s[0] })));
         }
         if (langs.items.len == 0) return error.GroupWithoutLanguages;
         const split = for (o.split) |name| {
-            if (std.mem.eql(u8, name, r[0])) break true;
+            if (mem.eql(u8, name, r[0])) break true;
         } else false;
         if (!split) {
             try groups.append(gpa, .{
@@ -265,7 +268,7 @@ fn fold(cp: u21) Folded {
 
 /// The code point each byte from 0x80 of a single-byte encoding decodes
 /// to, or null where the encoding leaves it unmapped.
-fn highHalf(gpa: std.mem.Allocator, name: []const u8) ![128]?u21 {
+fn highHalf(gpa: mem.Allocator, name: []const u8) ![128]?u21 {
     var out: [128]?u21 = @splat(null);
     for (try readIndex(gpa, name)) |e| out[e.pointer] = e.cp;
     return out;
@@ -285,12 +288,12 @@ fn conditional(p: []f64, skip: ?usize) void {
 }
 
 fn bits(p: f64) f64 {
-    return -std.math.log2(p);
+    return -math.log2(p);
 }
 
 fn quantize(b: f64, cap: f64) u8 {
     const q = @round(@min(b, cap) * classes.units_per_bit);
-    return @intFromFloat(std.math.clamp(q, 0, 255));
+    return @intFromFloat(math.clamp(q, 0, 255));
 }
 
 const SingleByteModel = struct {
@@ -303,11 +306,11 @@ const SingleByteModel = struct {
     freqs: []const []const i8,
 };
 
-fn singleByte(gpa: std.mem.Allocator, g: Group, o: Options) !SingleByteModel {
+fn singleByte(gpa: mem.Allocator, g: Group, o: Options) !SingleByteModel {
     // The group's repertoire: every character a byte from 0x80 decodes to
     // in one of its encodings.
     const halves = try gpa.alloc([128]?u21, g.encodings.len);
-    var repertoire: std.array_hash_map.Auto(u21, void) = .empty;
+    var repertoire: array_hash_map.Auto(u21, void) = .empty;
     for (g.encodings, halves) |e, *h| {
         h.* = try highHalf(gpa, e);
         for (h.*) |cp| if (cp) |c| try repertoire.put(gpa, c, {});
@@ -315,9 +318,9 @@ fn singleByte(gpa: std.mem.Allocator, g: Group, o: Options) !SingleByteModel {
 
     // Each folded character's share of the characters of the language it
     // is most common in.
-    var share: std.array_hash_map.Auto(u21, f64) = .empty;
+    var share: array_hash_map.Auto(u21, f64) = .empty;
     for (g.texts) |text| {
-        var counts: std.array_hash_map.Auto(u21, f64) = .empty;
+        var counts: array_hash_map.Auto(u21, f64) = .empty;
         var total: f64 = 0;
         var it = std.unicode.Utf8View.initUnchecked(text).iterator();
         while (it.nextCodepoint()) |cp| {
@@ -334,12 +337,12 @@ fn singleByte(gpa: std.mem.Allocator, g: Group, o: Options) !SingleByteModel {
 
     // A class for each folded character common enough, most common first,
     // then the rare letters, the rare symbols, and unmapped bytes.
-    var folds: std.array_hash_map.Auto(u21, void) = .empty;
+    var folds: array_hash_map.Auto(u21, void) = .empty;
     for (repertoire.keys()) |cp| try folds.put(gpa, fold(cp).cp, {});
     const common = try gpa.dupe(u21, folds.keys());
     const Ctx = struct {
         const Self = @This();
-        share: *const std.array_hash_map.Auto(u21, f64),
+        share: *const array_hash_map.Auto(u21, f64),
         fn s(c: Self, cp: u21) f64 {
             return c.share.get(cp) orelse 0;
         }
@@ -349,7 +352,7 @@ fn singleByte(gpa: std.mem.Allocator, g: Group, o: Options) !SingleByteModel {
         }
     };
     const ctx: Ctx = .{ .share = &share };
-    std.mem.sort(u21, common, ctx, Ctx.lt);
+    mem.sort(u21, common, ctx, Ctx.lt);
     var k: usize = 0;
     const first = classes.ascii_classes;
     while (k < common.len and k + first + 4 <= o.max_classes and ctx.s(common[k]) >= o.min_share) k += 1;
@@ -362,7 +365,7 @@ fn singleByte(gpa: std.mem.Allocator, g: Group, o: Options) !SingleByteModel {
     const classOf = struct {
         fn f(
             map: *const std.AutoHashMapUnmanaged(u21, u8),
-            rep: *const std.array_hash_map.Auto(u21, void),
+            rep: *const array_hash_map.Auto(u21, void),
             cp: u21,
             prev: u8,
             rl: usize,
@@ -377,7 +380,7 @@ fn singleByte(gpa: std.mem.Allocator, g: Group, o: Options) !SingleByteModel {
         }
     }.f;
     const caseOf = struct {
-        fn f(rep: *const std.array_hash_map.Auto(u21, void), cp: u21) u2 {
+        fn f(rep: *const array_hash_map.Auto(u21, void), cp: u21) u2 {
             if (cp < 0x80 or !rep.contains(cp)) return 0;
             return fold(cp).case;
         }
@@ -468,9 +471,9 @@ fn singleByte(gpa: std.mem.Allocator, g: Group, o: Options) !SingleByteModel {
             const q: f64 = switch (o.model) {
                 .pairs => 0,
                 .hybrid => if (b < first or b == err) 0 else bits(p) - bits(unigram[b]),
-                .unigram => if (b < first) 0 else if (b == err) 2 * o.error_bits else bits(p) + std.math.log2(size[b]),
+                .unigram => if (b < first) 0 else if (b == err) 2 * o.error_bits else bits(p) + math.log2(size[b]),
             };
-            x.* = @intFromFloat(std.math.clamp(@round(q * classes.units_per_bit), -127, 127));
+            x.* = @intFromFloat(math.clamp(@round(q * classes.units_per_bit), -127, 127));
         }
         f.* = v;
     }
@@ -489,7 +492,7 @@ fn singleByte(gpa: std.mem.Allocator, g: Group, o: Options) !SingleByteModel {
                 else if (a == err or b == err)
                     quantize(o.error_bits, 255)
                 else
-                    quantize(bits(p[b]) + std.math.log2(size[b]), o.cap_bits);
+                    quantize(bits(p[b]) + math.log2(size[b]), o.cap_bits);
             }
         }
     }
@@ -523,14 +526,14 @@ fn cjkClassOf(cp: u21, prev: Cjk) Cjk {
     return if (cp > 0xFFFF) .han else classes.cjkClass(@intCast(cp), prev);
 }
 
-fn cjkModel(gpa: std.mem.Allocator, g: Group, o: Options) !CjkModel {
+fn cjkModel(gpa: mem.Allocator, g: Group, o: Options) !CjkModel {
     const n = Cjk.count;
     // Each class's size: the characters of the group's first encoding's
     // index, and for Shift_JIS its half-width katakana and its private use
     // area, which the standard maps without an index.
-    var seen: std.array_hash_map.Auto(u21, void) = .empty;
+    var seen: array_hash_map.Auto(u21, void) = .empty;
     for (try readIndex(gpa, g.cjkIndex().?)) |e| try seen.put(gpa, e.cp, {});
-    if (std.mem.eql(u8, g.encodings[0], "Shift_JIS")) {
+    if (mem.eql(u8, g.encodings[0], "Shift_JIS")) {
         for (0xFF61..0xFFA0) |cp| try seen.put(gpa, @intCast(cp), {});
         for (0xE000..0xE758) |cp| try seen.put(gpa, @intCast(cp), {});
     }
@@ -540,7 +543,7 @@ fn cjkModel(gpa: std.mem.Allocator, g: Group, o: Options) !CjkModel {
 
     var counts: [n * n]f64 = @splat(0);
     var class_total: [n]f64 = @splat(0);
-    var freq: std.array_hash_map.Auto(u21, f64) = .empty;
+    var freq: array_hash_map.Auto(u21, f64) = .empty;
     for (g.texts) |text| {
         var prev: Cjk = .space;
         var it = std.unicode.Utf8View.initUnchecked(text).iterator();
@@ -573,7 +576,7 @@ fn cjkModel(gpa: std.mem.Allocator, g: Group, o: Options) !CjkModel {
             for (&p, 0..) |*x, b| x.* = (counts[a * n + b] + o.alpha * unigram[b]) / (row + o.alpha);
             if (o.conditional) conditional(&p, null);
             for (0..n) |b| {
-                const extra: f64 = if (b == classes.letter) std.math.log2(26.0) else 0;
+                const extra: f64 = if (b == classes.letter) math.log2(26.0) else 0;
                 const free = classes.free(@intCast(a), @intCast(b));
                 pairs[a * n + b] = if (free) 0 else quantize(bits(p[b]) + extra, o.cap_bits);
             }
@@ -585,14 +588,14 @@ fn cjkModel(gpa: std.mem.Allocator, g: Group, o: Options) !CjkModel {
     const Entry = struct { cp: u21, count: f64 };
     const entries = try gpa.alloc(Entry, freq.count());
     for (entries, freq.keys(), freq.values()) |*e, k, v| e.* = .{ .cp = k, .count = v };
-    std.mem.sort(Entry, entries, {}, struct {
+    mem.sort(Entry, entries, {}, struct {
         fn lt(_: void, a: Entry, b: Entry) bool {
             if (a.count != b.count) return a.count > b.count;
             return a.cp < b.cp;
         }
     }.lt);
     const top = entries[0..@min(o.top_k, entries.len)];
-    std.mem.sort(Entry, top, {}, struct {
+    mem.sort(Entry, top, {}, struct {
         fn lt(_: void, a: Entry, b: Entry) bool {
             return a.cp < b.cp;
         }
@@ -628,10 +631,10 @@ fn writeBytes(w: *Io.Writer, bytes: anytype) !void {
 /// `text` as comment lines of at most 100 bytes, broken at spaces, with a
 /// line of its own for each line of `text`.
 fn writeComment(w: *Io.Writer, text: []const u8) !void {
-    var lines = std.mem.splitScalar(u8, text, '\n');
+    var lines = mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
         var len: usize = 0;
-        var words = std.mem.tokenizeScalar(u8, line, ' ');
+        var words = mem.tokenizeScalar(u8, line, ' ');
         while (words.next()) |word| {
             if (len > 0 and len + 1 + word.len > 100) {
                 try w.writeAll("\n");
@@ -648,7 +651,7 @@ fn writeComment(w: *Io.Writer, text: []const u8) !void {
     }
 }
 
-fn generate(gpa: std.mem.Allocator, o: Options) ![]const u8 {
+fn generate(gpa: mem.Allocator, o: Options) ![]const u8 {
     const groups = try loadGroups(gpa, o);
     var out: Io.Writer.Allocating = .init(gpa);
     const w = &out.writer;
@@ -709,7 +712,7 @@ fn generate(gpa: std.mem.Allocator, o: Options) ![]const u8 {
         if (g.cjk()) continue;
         const m = try singleByte(gpa, g, o);
         var note: Io.Writer.Allocating = .init(gpa);
-        try note.writer.print("{s}: {s}\nclasses:", .{ g.name, try std.mem.join(gpa, ", ", g.langs) });
+        try note.writer.print("{s}: {s}\nclasses:", .{ g.name, try mem.join(gpa, ", ", g.langs) });
         for (m.members[classes.ascii_classes .. m.n - 1], classes.ascii_classes..) |list, c| {
             try note.writer.print(" {d}", .{c});
             if (list.len > 4) {
@@ -771,9 +774,9 @@ fn generate(gpa: std.mem.Allocator, o: Options) ![]const u8 {
     const Lang = struct { tag: []const u8, group: []const u8 };
     var langs: std.ArrayList(Lang) = .empty;
     for (groups) |g| for (g.langs) |l| try langs.append(gpa, .{ .tag = l, .group = g.name });
-    std.mem.sort(Lang, langs.items, {}, struct {
+    mem.sort(Lang, langs.items, {}, struct {
         fn lt(_: void, a: Lang, b: Lang) bool {
-            return std.mem.lessThan(u8, a.tag, b.tag);
+            return mem.lessThan(u8, a.tag, b.tag);
         }
     }.lt);
     for (langs.items) |l| try w.print("    .{{ .tag = \"{s}\", .group = \"{s}\" }},\n", .{ l.tag, l.group });
@@ -782,7 +785,7 @@ fn generate(gpa: std.mem.Allocator, o: Options) ![]const u8 {
 }
 
 /// `source` formatted as `zig fmt` formats it.
-fn render(gpa: std.mem.Allocator, source: []const u8) ![]const u8 {
+fn render(gpa: mem.Allocator, source: []const u8) ![]const u8 {
     const z = try gpa.dupeSentinel(u8, source, 0);
     var tree: std.zig.Ast = try .parse(gpa, z, .{ .mode = .zig });
     if (tree.errors.len != 0) {

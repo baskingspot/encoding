@@ -10,7 +10,9 @@
 //! and a shrunk input, and `just fuzz` runs the same tests with new seeds.
 
 const std = @import("std");
-const Allocator = std.mem.Allocator;
+const heap = std.heap;
+const mem = std.mem;
+const Allocator = mem.Allocator;
 const testing = std.testing;
 const builtin = @import("builtin");
 
@@ -21,6 +23,8 @@ const Encoding = encoding.Encoding;
 
 const reference = @import("reference.zig");
 const Reference = reference.Reference;
+
+pub const Random = std.Random;
 
 pub const Error = error{PropertyFailed} || Allocator.Error;
 
@@ -46,13 +50,13 @@ pub const Calls = struct {
         /// This many units.
         exactly: usize,
         /// Any number up to this many, below the minimum too.
-        random: struct { std.Random, usize },
+        random: struct { Random, usize },
     } = .max,
 
-    fn random(arena: Allocator, rng: std.Random, len: usize) !Calls {
+    fn random(arena: Allocator, rng: Random, len: usize) !Calls {
         const cuts = try arena.alloc(usize, rng.uintAtMost(usize, @min(len, 16)));
         for (cuts) |*c| c.* = rng.uintAtMost(usize, len);
-        std.mem.sort(usize, cuts, {}, std.sort.asc(usize));
+        mem.sort(usize, cuts, {}, std.sort.asc(usize));
         const most = 1 + rng.uintLessThan(usize, 80);
         return .{ .cuts = cuts, .room = if (rng.boolean()) .max else .{ .random = .{ rng, most } } };
     }
@@ -166,7 +170,7 @@ pub fn convert(
 
 /// `units` for printing in hexadecimal, UTF-16 in the machine's byte order.
 fn bytesOf(units: anytype) []const u8 {
-    return std.mem.sliceAsBytes(units);
+    return mem.sliceAsBytes(units);
 }
 
 fn check(
@@ -182,7 +186,7 @@ fn check(
     const got = try convert(In, Out, arena, &coder, src, calls, want);
     if (got.errors.len != want.errors.len)
         return fail("{s}: {d} errors, not {d}", .{ init.encoding.name(), got.errors.len, want.errors.len });
-    if (std.mem.eql(Out, got.units, want.units)) return;
+    if (mem.eql(Out, got.units, want.units)) return;
     return fail("{s} from {s} to {s}, {t}, {any}:\n  got  {x}\n  want {x}", .{
         init.encoding.name(), @typeName(In), @typeName(Out), init.mode, calls, bytesOf(got.units), bytesOf(want.units),
     });
@@ -212,7 +216,7 @@ fn wantDecoded(
     var skip: usize = 0;
     for (encoding.bom_encodings, [_][]const u8{ "\xEF\xBB\xBF", "\xFE\xFF", "\xFF\xFE" }) |e, mark| {
         if (options.bom == .keep or (options.bom == .remove and e != enc_in)) continue;
-        if (!std.mem.startsWith(u8, src, mark)) continue;
+        if (!mem.startsWith(u8, src, mark)) continue;
         enc = e;
         skip = mark.len;
     }
@@ -237,7 +241,7 @@ fn checkDecoder(
     src: []const u8,
     seed: u64,
 ) Error!void {
-    var prng: std.Random.DefaultPrng = .init(seed);
+    var prng: Random.DefaultPrng = .init(seed);
     const rng = prng.random();
     inline for (.{ u8, u16 }) |Unit| for ([_]Decoder.Mode{ .replacement, .fatal }) |mode| {
         for ([_]Decoder.Bom{ .sniff, .keep, .remove }) |bom| {
@@ -318,7 +322,7 @@ fn checkEncoder(
     /// For the calls besides one with all of `src`; null for none.
     seed: ?u64,
 ) Error!void {
-    var prng: std.Random.DefaultPrng = .init(seed orelse 0);
+    var prng: Random.DefaultPrng = .init(seed orelse 0);
     const rng = prng.random();
     for ([_]Encoder.Mode{ .html, .fatal }) |mode| {
         const want = try wantEncoded(Unit, arena, ref, enc, mode, src);
@@ -337,7 +341,7 @@ fn checkEncoder(
 
 /// A scalar value: ASCII, one of `known`, or from the ranges encoders care
 /// about.
-fn randomScalar(rng: std.Random, known: []const u21) u21 {
+fn randomScalar(rng: Random, known: []const u21) u21 {
     while (true) {
         const cp: u21 = switch (rng.uintLessThan(u8, 10)) {
             0, 1 => rng.uintLessThan(u21, 0x80),
@@ -353,13 +357,13 @@ fn randomScalar(rng: std.Random, known: []const u21) u21 {
 }
 
 /// Mostly short, sometimes up to `max`.
-fn randomLen(rng: std.Random, max: usize) usize {
+fn randomLen(rng: Random, max: usize) usize {
     return rng.uintAtMost(usize, if (rng.uintLessThan(u8, 4) == 0) max else @min(max, 80));
 }
 
 /// Text for an encoder, or for a decoder once encoded: runs of ASCII and
 /// of the encoding's characters, among any others.
-fn randomText(arena: Allocator, rng: std.Random, known: []const u21, max: usize) ![]u21 {
+fn randomText(arena: Allocator, rng: Random, known: []const u21, max: usize) ![]u21 {
     var cps: std.ArrayList(u21) = .empty;
     const len = randomLen(rng, max);
     while (cps.items.len < len) switch (rng.uintLessThan(u8, 4)) {
@@ -375,7 +379,7 @@ fn randomText(arena: Allocator, rng: std.Random, known: []const u21, max: usize)
 /// Bytes for `enc`'s decoder: random, ASCII runs that cross SIMD blocks,
 /// UTF-8, UTF-16, the bytes that start and end sequences, or text in `enc`,
 /// with byte order marks in front and bytes changed.
-pub fn decoderInput(arena: Allocator, rng: std.Random, ref: *const Reference, enc: Encoding, max: usize) ![]u8 {
+pub fn decoderInput(arena: Allocator, rng: Random, ref: *const Reference, enc: Encoding, max: usize) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     const marks = [_][]const u8{ "\xEF\xBB\xBF", "\xFE\xFF", "\xFF\xFE", "\xEF", "\xEF\xBB", "\xFE", "\xFF" };
     if (rng.uintLessThan(u8, 4) == 0) try out.appendSlice(arena, marks[rng.uintLessThan(usize, marks.len)]);
@@ -396,7 +400,7 @@ pub fn decoderInput(arena: Allocator, rng: std.Random, ref: *const Reference, en
                 else => rng.int(u16),
             };
             var pair: [2]u8 = undefined;
-            std.mem.writeInt(u16, &pair, u, if (rng.boolean()) .little else .big);
+            mem.writeInt(u16, &pair, u, if (rng.boolean()) .little else .big);
             try out.appendSlice(arena, &pair);
         },
         4 => {
@@ -409,8 +413,8 @@ pub fn decoderInput(arena: Allocator, rng: std.Random, ref: *const Reference, en
             if (enc == .utf_16be or enc == .utf_16le) {
                 var units: std.ArrayList(u16) = .empty;
                 for (text) |cp| try appendUnits(u16, arena, &units, cp);
-                for (units.items) |*u| u.* = std.mem.nativeTo(u16, u.*, if (enc == .utf_16be) .big else .little);
-                try out.appendSlice(arena, std.mem.sliceAsBytes(units.items));
+                for (units.items) |*u| u.* = mem.nativeTo(u16, u.*, if (enc == .utf_16be) .big else .little);
+                try out.appendSlice(arena, mem.sliceAsBytes(units.items));
             } else {
                 var unmappable: std.ArrayList(reference.Unmappable) = .empty;
                 try ref.encode(arena, enc, text, .html, &out, &unmappable);
@@ -429,7 +433,7 @@ pub fn decoderInput(arena: Allocator, rng: std.Random, ref: *const Reference, en
 pub fn encoderInput(
     comptime Unit: type,
     arena: Allocator,
-    rng: std.Random,
+    rng: Random,
     ref: *const Reference,
     enc: Encoding,
     max: usize,
@@ -490,14 +494,14 @@ var shared_reference: ?Reference = null;
 /// time, and random numbers from the test seed.
 pub const Fixture = struct {
     ref: *const Reference,
-    arena: std.heap.ArenaAllocator,
-    prng: std.Random.DefaultPrng,
+    arena: heap.ArenaAllocator,
+    prng: Random.DefaultPrng,
 
     pub fn init() !Fixture {
-        if (shared_reference == null) shared_reference = try .init(std.heap.page_allocator);
+        if (shared_reference == null) shared_reference = try .init(heap.page_allocator);
         return .{
             .ref = &shared_reference.?,
-            .arena = .init(std.heap.page_allocator),
+            .arena = .init(heap.page_allocator),
             .prng = .init(testing.random_seed),
         };
     }
@@ -544,7 +548,7 @@ test "decoders on generated input" {
 
         const Self = @This();
         fn run(c: Self, src: []const u8) Error!void {
-            var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+            var arena: heap.ArenaAllocator = .init(heap.page_allocator);
             defer arena.deinit();
             return checkDecoder(arena.allocator(), c.ref, c.enc, src, c.seed);
         }
@@ -567,7 +571,7 @@ test "encoders on generated input" {
 
             const Self = @This();
             fn run(c: Self, src: []const Unit) Error!void {
-                var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+                var arena: heap.ArenaAllocator = .init(heap.page_allocator);
                 defer arena.deinit();
                 return checkEncoder(Unit, arena.allocator(), c.ref, c.enc, src, c.seed);
             }
@@ -651,7 +655,7 @@ test "decoders on every byte pair and the short runs that build sequences" {
 
 /// One call of `enc`'s decoder to each output, in one mode each.
 fn checkOneCall(gpa: Allocator, ref: *const Reference, enc: Encoding, src: []const u8) Error!void {
-    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    var arena_state: heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     inline for (.{ u8, u16 }, .{ .replacement, .fatal }) |Unit, mode| {
@@ -767,6 +771,6 @@ test "a mark after a mark or the start of one" {
     // that a mark can follow.
     for ([_]Encoding{ .utf_8, .iso_8859_7 }) |enc| for (marks) |a| for (marks[0..3]) |b| {
         const arena = f.next();
-        try checkDecoder(arena, f.ref, enc, try std.mem.concat(arena, u8, &.{ a, b }), 0);
+        try checkDecoder(arena, f.ref, enc, try mem.concat(arena, u8, &.{ a, b }), 0);
     };
 }

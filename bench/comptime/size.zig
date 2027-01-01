@@ -4,6 +4,7 @@
 //! `none` copies stdin to stdout, the baseline the others are net of.
 
 const std = @import("std");
+const Io = std.Io;
 
 const variant = @import("options").variant;
 
@@ -13,9 +14,9 @@ const enc = if (variant == .none) struct {} else @import("encoding");
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     var out_buf: [4096]u8 = undefined;
-    var stdout = std.Io.File.stdout().writerStreaming(io, &out_buf);
+    var stdout = Io.File.stdout().writerStreaming(io, &out_buf);
     var in_buf: [4096]u8 = undefined;
-    var stdin = std.Io.File.stdin().readerStreaming(io, &in_buf);
+    var stdin = Io.File.stdin().readerStreaming(io, &in_buf);
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const label = if (args.len > 1) args[1] else "latin1";
     const r = &stdin.interface;
@@ -46,12 +47,12 @@ fn forLabel(label: []const u8) !enc.Encoding {
     return enc.Encoding.forLabel(label) orelse error.UnknownLabel;
 }
 
-fn named(e: enc.Encoding, r: *std.Io.Reader, w: *std.Io.Writer) !void {
+fn named(e: enc.Encoding, r: *Io.Reader, w: *Io.Writer) !void {
     try w.writeAll(e.name());
     try copy(r, w);
 }
 
-fn copy(r: *std.Io.Reader, w: *std.Io.Writer) !void {
+fn copy(r: *Io.Reader, w: *Io.Writer) !void {
     var chunk: [4096]u8 = undefined;
     while (true) {
         const n = try r.readSliceShort(&chunk);
@@ -61,7 +62,7 @@ fn copy(r: *std.Io.Reader, w: *std.Io.Writer) !void {
 }
 
 /// Converts stdin to stdout in chunks with `coder`, a decoder or encoder.
-fn run(coder: anytype, r: *std.Io.Reader, w: *std.Io.Writer) !void {
+fn run(coder: anytype, r: *Io.Reader, w: *Io.Writer) !void {
     var c = coder;
     var chunk: [4096]u8 = undefined;
     var dst: [4 * 4096 + 16]u8 = undefined;

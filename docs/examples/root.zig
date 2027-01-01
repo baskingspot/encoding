@@ -1,6 +1,7 @@
 //! Tests for the guide's examples.
 
 const std = @import("std");
+const Io = std.Io;
 const testing = std.testing;
 
 const encoding = @import("encoding");
@@ -36,7 +37,7 @@ test "decode a stream" {
     var decoder: encoding.Decoder = .init(enc, .{});
     var out: [4096]u8 = undefined;
     var sink: [4096]u8 = undefined;
-    var writer: std.Io.Writer = .fixed(&sink);
+    var writer: Io.Writer = .fixed(&sink);
     var rest: []const u8 = input;
     while (true) {
         const r = decoder.decodeToUtf8(rest, &out, true);
@@ -200,9 +201,9 @@ test "max length functions size a call" {
 }
 
 test "decode a reader" {
-    var input: std.Io.Reader = .fixed("\x82\xA0");
+    var input: Io.Reader = .fixed("\x82\xA0");
     var buf: [16]u8 = undefined;
-    var out: std.Io.Writer = .fixed(&buf);
+    var out: Io.Writer = .fixed(&buf);
     var dr: encoding.DecodingReader(encoding.Decoder) = .init(&input, .init(.shift_jis, .{}), &.{});
     const n = try dr.interface.streamRemaining(&out);
     try testing.expectEqual(@as(usize, 3), n);
@@ -211,7 +212,7 @@ test "decode a reader" {
 
 test "encode a writer" {
     var buf: [32]u8 = undefined;
-    var out: std.Io.Writer = .fixed(&buf);
+    var out: Io.Writer = .fixed(&buf);
     var ew: encoding.EncodingWriter(encoding.Encoder) = .init(&out, .init(.windows_1252, .{}), &.{});
     try ew.interface.writeAll("a\u{20AC}");
     try ew.end();
@@ -219,7 +220,7 @@ test "encode a writer" {
 }
 
 test "fatal stream errors report the position" {
-    var input: std.Io.Reader = .fixed("ok\xFFno");
+    var input: Io.Reader = .fixed("ok\xFFno");
     var buf: [8]u8 = undefined;
     var dr: encoding.DecodingReader(encoding.Decoder) = .init(&input, .init(.utf_8, .{ .mode = .fatal }), &buf);
     var out: [8]u8 = undefined;
@@ -229,7 +230,7 @@ test "fatal stream errors report the position" {
     try testing.expectEqual(@as(?u64, 3), dr.malformed);
 
     var out_buf: [64]u8 = undefined;
-    var out_writer: std.Io.Writer = .fixed(&out_buf);
+    var out_writer: Io.Writer = .fixed(&out_buf);
     var writer_buf: [16]u8 = undefined;
     var ew: encoding.EncodingWriter(encoding.Encoder) = .init(
         &out_writer,

@@ -23,6 +23,7 @@
 
 const std = @import("std");
 const Io = std.Io;
+const mem = std.mem;
 const linux = std.os.linux;
 
 const encoding = @import("encoding");
@@ -42,12 +43,12 @@ const Sample = struct {
     bytes: []const u8,
 };
 
-fn readSamples(gpa: std.mem.Allocator, data: []const u8) ![]const Sample {
+fn readSamples(gpa: mem.Allocator, data: []const u8) ![]const Sample {
     var list: std.ArrayList(Sample) = .empty;
     var i: usize = 0;
     while (i < data.len) {
-        const nl = std.mem.findScalarPos(u8, data, i, '\n') orelse return error.BadSamples;
-        var f = std.mem.tokenizeScalar(u8, data[i..nl], ' ');
+        const nl = mem.findScalarPos(u8, data, i, '\n') orelse return error.BadSamples;
+        var f = mem.tokenizeScalar(u8, data[i..nl], ' ');
         const kind = (f.next() orelse return error.BadSamples)[0];
         const lang = f.next() orelse return error.BadSamples;
         const enc = f.next() orelse return error.BadSamples;
@@ -80,7 +81,7 @@ pub fn main(init: std.process.Init) !u8 {
     const gpa = init.arena.allocator();
     const args = try init.minimal.args.toSlice(gpa);
     if (args.len < 3) return usage();
-    if (std.mem.eql(u8, args[1], "tables")) {
+    if (mem.eql(u8, args[1], "tables")) {
         // The bytes of model data the detector carries, by part.
         const t = Detector.model;
         var pairs: usize = 0;
@@ -110,7 +111,7 @@ pub fn main(init: std.process.Init) !u8 {
     var buf: [1 << 16]u8 = undefined;
     var stdout = Io.File.stdout().writerStreaming(io, &buf);
     const w = &stdout.interface;
-    if (std.mem.eql(u8, args[1], "guess")) {
+    if (mem.eql(u8, args[1], "guess")) {
         for (samples) |s| {
             var d: Detector = .init();
             var at: usize = 0;
@@ -122,7 +123,7 @@ pub fn main(init: std.process.Init) !u8 {
             }
             try w.writeByte('\n');
         }
-    } else if (std.mem.eql(u8, args[1], "bench")) {
+    } else if (mem.eql(u8, args[1], "bench")) {
         const ms: u64 = if (init.environ_map.get("BENCH_MS")) |v| try std.fmt.parseInt(u64, v, 10) else 2000;
         var total: usize = 0;
         for (samples) |s| if (s.kind == 'd') {
@@ -156,7 +157,7 @@ pub fn main(init: std.process.Init) !u8 {
         }
         const ns = @as(f64, @floatFromInt(nowNs() - start2)) / @as(f64, @floatFromInt(calls));
         try w.print("zig\t32-byte windows x {d}\t{d:.0} ns per call\t(sink {d})\n", .{ calls, ns, sink });
-    } else if (std.mem.eql(u8, args[1], "report")) {
+    } else if (mem.eql(u8, args[1], "report")) {
         if (args.len < 4) return usage();
         try report(gpa, io, w, samples, args[3..]);
     } else return usage();
@@ -173,7 +174,7 @@ fn usage() u8 {
 }
 
 /// `bytes` decoded by `e`, with replacement, into `out`.
-fn decode(gpa: std.mem.Allocator, e: Encoding, bytes: []const u8) ![]const u8 {
+fn decode(gpa: mem.Allocator, e: Encoding, bytes: []const u8) ![]const u8 {
     var d: encoding.Decoder = .init(e, .{ .bom = .keep });
     const out = try gpa.alloc(u8, d.maxUtf8Len(bytes.len).?);
     const r = d.decodeToUtf8(bytes, out, true);
@@ -193,7 +194,7 @@ const Tally = struct {
 };
 
 fn report(
-    gpa: std.mem.Allocator,
+    gpa: mem.Allocator,
     io: Io,
     w: *Io.Writer,
     samples: []const Sample,
@@ -202,10 +203,10 @@ fn report(
     const Arm = struct { name: []const u8, lines: [][]const u8 };
     const arms = try gpa.alloc(Arm, arm_args.len);
     for (arms, arm_args) |*a, arg| {
-        const eq = std.mem.findScalar(u8, arg, '=') orelse return error.BadArm;
+        const eq = mem.findScalar(u8, arg, '=') orelse return error.BadArm;
         const text = try Io.Dir.cwd().readFileAlloc(io, arg[eq + 1 ..], gpa, .limited(1 << 30));
         var lines: std.ArrayList([]const u8) = .empty;
-        var it = std.mem.splitScalar(u8, text, '\n');
+        var it = mem.splitScalar(u8, text, '\n');
         while (it.next()) |l| try lines.append(gpa, l);
         if (lines.items.len < samples.len) return error.TooFewGuesses;
         a.* = .{ .name = arg[0..eq], .lines = lines.items };
@@ -238,19 +239,19 @@ fn report(
         const want = try a.alloc([]const u8, s.cuts.len);
         for (want, s.cuts) |*t, c| t.* = try decode(a, truth, s.bytes[0..c]);
         for (arms, 0..) |arm, ai| {
-            var names = std.mem.tokenizeScalar(u8, arm.lines[i], ' ');
+            var names = mem.tokenizeScalar(u8, arm.lines[i], ' ');
             var needed: ?usize = null;
             var last_right = false;
             for (s.cuts, want) |c, t| {
                 const name = names.next() orelse return error.TooFewGuesses;
                 const g: Encoding = Encoding.forLabel(name) orelse
-                    if (std.mem.eql(u8, name, "UHC"))
+                    if (mem.eql(u8, name, "UHC"))
                         .euc_kr
-                    else if (std.mem.eql(u8, name, "MAC-CYRILLIC"))
+                    else if (mem.eql(u8, name, "MAC-CYRILLIC"))
                         .x_mac_cyrillic
                     else
                         .windows_1252;
-                const right = g == truth or std.mem.eql(u8, t, try decode(a, g, s.bytes[0..c]));
+                const right = g == truth or mem.eql(u8, t, try decode(a, g, s.bytes[0..c]));
                 if (right and !last_right) needed = c;
                 if (!right) needed = null;
                 last_right = right;
@@ -258,7 +259,7 @@ fn report(
             const col = if (s.kind == 'd')
                 sizes.len
             else
-                std.mem.findScalar(usize, &sizes, s.length) orelse return error.BadSize;
+                mem.findScalar(usize, &sizes, s.length) orelse return error.BadSize;
             for ([_][]Tally{ kt.value_ptr.*, et.value_ptr.* }) |ts| {
                 ts[ai].all[col] += 1;
                 ts[ai].right[col] += @intFromBool(last_right);
@@ -318,7 +319,7 @@ fn report(
                 y.* = x orelse std.math.maxInt(usize);
                 never += @intFromBool(x == null);
             }
-            std.mem.sort(usize, v, {}, std.sort.asc(usize));
+            mem.sort(usize, v, {}, std.sort.asc(usize));
             for ([_]usize{ 50, 90 }) |q| {
                 const at = (v.len * q + 99) / 100 -| 1;
                 if (v.len == 0 or v[at] == std.math.maxInt(usize)) {
@@ -334,7 +335,7 @@ fn report(
         "| Language | Encoding | 32 | 128 | article |\n|---|---|---|---|---|\n");
     for (keys.items) |k| {
         const ts = by_key.get(k).?;
-        const sp = std.mem.findScalar(u8, k, ' ').?;
+        const sp = mem.findScalar(u8, k, ' ').?;
         try w.print("| {s} | {s} |", .{ k[0..sp], k[sp + 1 ..] });
         for ([_]usize{ 1, 3, sizes.len }) |col| {
             for (ts, 0..) |t, ai| {

@@ -16,7 +16,9 @@
 //! so a fresh table is byte for byte what the formatter leaves.
 
 const std = @import("std");
+const debug = std.debug;
 const Io = std.Io;
+const mem = std.mem;
 
 const index = @import("index.zig");
 const layouts = @import("layouts.zig");
@@ -27,13 +29,13 @@ pub fn main(init: std.process.Init) !u8 {
     const gpa = init.arena.allocator();
     const args = try init.minimal.args.toSlice(gpa);
     if (args.len < 2) return usage();
-    const cwd = Io.Dir.cwd();
-    if (std.mem.eql(u8, args[1], "rodata")) {
+    const cwd: Io.Dir = .cwd();
+    if (mem.eql(u8, args[1], "rodata")) {
         if (args.len < 3) return usage();
         return rodata(gpa, io, args[2..]);
     }
-    const write = std.mem.eql(u8, args[1], "write");
-    if (!write and !std.mem.eql(u8, args[1], "check")) return usage();
+    const write = mem.eql(u8, args[1], "write");
+    if (!write and !mem.eql(u8, args[1], "check")) return usage();
 
     var outputs: std.ArrayList(struct { path: []const u8, text: []const u8 }) = .empty;
     try outputs.append(gpa, .{ .path = "src/tables/labels.zig", .text = try labelTable(gpa, io) });
@@ -50,8 +52,8 @@ pub fn main(init: std.process.Init) !u8 {
             continue;
         }
         const old = cwd.readFileAlloc(io, out.path, gpa, .limited(64 << 20)) catch "";
-        if (!std.mem.eql(u8, old, out.text)) {
-            std.debug.print("gen: {s} differs from what `just gen` writes\n", .{out.path});
+        if (!mem.eql(u8, old, out.text)) {
+            debug.print("gen: {s} differs from what `just gen` writes\n", .{out.path});
             stale += 1;
         }
     }
@@ -59,24 +61,24 @@ pub fn main(init: std.process.Init) !u8 {
 }
 
 fn usage() u8 {
-    std.debug.print("usage: gen write | gen check | gen rodata BINARY...\n", .{});
+    debug.print("usage: gen write | gen check | gen rodata BINARY...\n", .{});
     return 2;
 }
 
-fn readVendor(gpa: std.mem.Allocator, io: Io, file: []const u8) ![]const u8 {
+fn readVendor(gpa: mem.Allocator, io: Io, file: []const u8) ![]const u8 {
     const path = try gpa.print("vendor/{s}", .{file});
     return Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(16 << 20)) catch |err| {
-        std.debug.print("gen: read {s}: {t} (run from the repository root)\n", .{ path, err });
+        debug.print("gen: read {s}: {t} (run from the repository root)\n", .{ path, err });
         return err;
     };
 }
 
 /// `source` formatted as `zig fmt` formats it.
-fn render(gpa: std.mem.Allocator, source: []const u8) ![]const u8 {
+fn render(gpa: mem.Allocator, source: []const u8) ![]const u8 {
     const z = try gpa.dupeSentinel(u8, source, 0);
     var tree: std.zig.Ast = try .parse(gpa, z, .{ .mode = .zig });
     if (tree.errors.len != 0) {
-        std.debug.print("gen: generated code does not parse:\n{s}\n", .{source});
+        debug.print("gen: generated code does not parse:\n{s}\n", .{source});
         return error.BadGeneratedCode;
     }
     return tree.renderAlloc(gpa);
@@ -84,7 +86,7 @@ fn render(gpa: std.mem.Allocator, source: []const u8) ![]const u8 {
 
 /// An `Encoding` tag from a name in encodings.json: `Shift_JIS` is
 /// `shift_jis`, `ISO-8859-8-I` is `iso_8859_8_i`.
-fn tagOf(gpa: std.mem.Allocator, name: []const u8) ![]const u8 {
+fn tagOf(gpa: mem.Allocator, name: []const u8) ![]const u8 {
     const tag = try gpa.alloc(u8, name.len);
     for (name, tag) |c, *t| t.* = if (c == '-') '_' else std.ascii.toLower(c);
     return tag;
@@ -96,12 +98,12 @@ const EncodingGroup = struct {
 };
 
 /// The standard's encodings, in its groups and order.
-fn encodingGroups(gpa: std.mem.Allocator, io: Io) ![]const EncodingGroup {
+fn encodingGroups(gpa: mem.Allocator, io: Io) ![]const EncodingGroup {
     const text = try readVendor(gpa, io, "whatwg-encoding/encodings.json");
     return std.json.parseFromSliceLeaky([]const EncodingGroup, gpa, text, .{});
 }
 
-fn labelTable(gpa: std.mem.Allocator, io: Io) ![]const u8 {
+fn labelTable(gpa: mem.Allocator, io: Io) ![]const u8 {
     const Label = struct { label: []const u8, tag: []const u8 };
     var list: std.ArrayList(Label) = .empty;
     var out: Io.Writer.Allocating = .init(gpa);
@@ -130,21 +132,21 @@ fn labelTable(gpa: std.mem.Allocator, io: Io) ![]const u8 {
             }
         }
     }
-    std.mem.sort(Label, list.items, {}, struct {
+    mem.sort(Label, list.items, {}, struct {
         fn lt(_: void, a: Label, b: Label) bool {
-            return std.mem.lessThan(u8, a.label, b.label);
+            return mem.lessThan(u8, a.label, b.label);
         }
     }.lt);
     try w.writeAll("};\n\n/// Every label, sorted by its bytes.\npub const labels = [_]Label{\n");
     for (list.items, 0..) |l, i| {
-        if (i > 0 and std.mem.eql(u8, l.label, list.items[i - 1].label)) return error.DuplicateLabel;
+        if (i > 0 and mem.eql(u8, l.label, list.items[i - 1].label)) return error.DuplicateLabel;
         try w.print("    .{{ .label = \"{s}\", .encoding = .{s} }},\n", .{ l.label, l.tag });
     }
     try w.print("}};\n\npub const max_label_len = {d};\n", .{max_len});
     return render(gpa, out.written());
 }
 
-fn singleByte(gpa: std.mem.Allocator, io: Io) ![]const u8 {
+fn singleByte(gpa: mem.Allocator, io: Io) ![]const u8 {
     var out: Io.Writer.Allocating = .init(gpa);
     const w = &out.writer;
     try w.writeAll(
@@ -157,10 +159,10 @@ fn singleByte(gpa: std.mem.Allocator, io: Io) ![]const u8 {
         \\
     );
     for (try encodingGroups(gpa, io)) |g| {
-        if (!std.mem.eql(u8, g.heading, "Legacy single-byte encodings")) continue;
+        if (!mem.eql(u8, g.heading, "Legacy single-byte encodings")) continue;
         for (g.encodings) |e| {
             // Decoded with ISO-8859-8's index.
-            if (std.mem.eql(u8, e.name, "ISO-8859-8-I")) continue;
+            if (mem.eql(u8, e.name, "ISO-8859-8-I")) continue;
             const file = try gpa.print("whatwg-encoding/index-{s}.txt", .{try std.ascii.allocLowerString(gpa, e.name)});
             const table = try singleByteTable(gpa, io, file, .whatwg);
             try layouts.writeArray(w, "pub ", try tagOf(gpa, e.name), u16, &table);
@@ -180,7 +182,7 @@ fn singleByte(gpa: std.mem.Allocator, io: Io) ![]const u8 {
 /// index gb18030 ranges, which maps gb18030's four-byte pointers to code
 /// points a range at a time: each range's first pointer and code point,
 /// the ranges below U+10000 as u16 arrays and the one above as constants.
-fn gb18030Ranges(gpa: std.mem.Allocator, io: Io) ![]const u8 {
+fn gb18030Ranges(gpa: mem.Allocator, io: Io) ![]const u8 {
     const file = "whatwg-encoding/index-gb18030-ranges.txt";
     const entries = try index.parse(gpa, try readVendor(gpa, io, file), .whatwg);
     const bmp = entries[0 .. entries.len - 1];
@@ -216,7 +218,7 @@ fn gb18030Ranges(gpa: std.mem.Allocator, io: Io) ![]const u8 {
 }
 
 /// The code points of bytes 0x80 to 0xFF, 0 for none.
-fn singleByteTable(gpa: std.mem.Allocator, io: Io, file: []const u8, format: index.Format) ![128]u16 {
+fn singleByteTable(gpa: mem.Allocator, io: Io, file: []const u8, format: index.Format) ![128]u16 {
     const entries = try index.parse(gpa, try readVendor(gpa, io, file), format);
     var table: [128]u16 = @splat(0);
     for (entries) |e| {
@@ -244,7 +246,7 @@ const min_image_len = 8;
 
 /// The byte image of every array literal of integers in `source`, a
 /// generated table file: `[N]u16{ ... }` and the like.
-fn arrayImages(gpa: std.mem.Allocator, file: []const u8, source: []const u8, list: *std.ArrayList(Image)) !void {
+fn arrayImages(gpa: mem.Allocator, file: []const u8, source: []const u8, list: *std.ArrayList(Image)) !void {
     const tree: std.zig.Ast = try .parse(gpa, try gpa.dupeSentinel(u8, source, 0), .{ .mode = .zig });
     for (tree.rootDecls()) |decl| {
         const var_decl = tree.fullVarDecl(decl) orelse continue;
@@ -254,7 +256,7 @@ fn arrayImages(gpa: std.mem.Allocator, file: []const u8, source: []const u8, lis
         const array_type = tree.fullArrayType(array.ast.type_expr.unwrap() orelse continue) orelse continue;
         const elem = tree.getNodeSource(array_type.ast.elem_type);
         const size: usize = for ([_][]const u8{ "u8", "u16", "u32", "u64" }, [_]usize{ 1, 2, 4, 8 }) |t, n| {
-            if (std.mem.eql(u8, elem, t)) break n;
+            if (mem.eql(u8, elem, t)) break n;
         } else continue;
         const bytes = try gpa.alloc(u8, size * array.ast.elements.len);
         for (array.ast.elements, 0..) |e, i| {
@@ -268,7 +270,7 @@ fn arrayImages(gpa: std.mem.Allocator, file: []const u8, source: []const u8, lis
 /// How many bytes of each binary the generated tables take: each array of
 /// every table `gen write` writes, single-byte and multi-byte, searched for
 /// by its byte image.
-fn rodata(gpa: std.mem.Allocator, io: Io, paths: []const []const u8) !u8 {
+fn rodata(gpa: mem.Allocator, io: Io, paths: []const []const u8) !u8 {
     var images: std.ArrayList(Image) = .empty;
     try arrayImages(gpa, "single_byte.zig", try singleByte(gpa, io), &images);
     try arrayImages(gpa, "gb18030_ranges.zig", try gb18030Ranges(gpa, io), &images);
@@ -278,7 +280,7 @@ fn rodata(gpa: std.mem.Allocator, io: Io, paths: []const []const u8) !u8 {
     }
     for (paths) |path| {
         const bin = try Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited);
-        std.debug.print("{s}:\n", .{path});
+        debug.print("{s}:\n", .{path});
         var total: usize = 0;
         var i: usize = 0;
         while (i < images.items.len) {
@@ -288,10 +290,10 @@ fn rodata(gpa: std.mem.Allocator, io: Io, paths: []const []const u8) !u8 {
             var arrays: usize = 0;
             var copies: usize = 0;
             var bytes: usize = 0;
-            while (i < images.items.len and std.mem.eql(u8, images.items[i].file, file)) : (i += 1) {
+            while (i < images.items.len and mem.eql(u8, images.items[i].file, file)) : (i += 1) {
                 const image = images.items[i];
                 if (image.bytes.len < min_image_len) {
-                    std.debug.print("  {s} {s}: {d} bytes, too short to find, not counted\n", .{
+                    debug.print("  {s} {s}: {d} bytes, too short to find, not counted\n", .{
                         file, image.name, image.bytes.len,
                     });
                     continue;
@@ -299,23 +301,23 @@ fn rodata(gpa: std.mem.Allocator, io: Io, paths: []const []const u8) !u8 {
                 arrays += 1;
                 var n: usize = 0;
                 var at: usize = 0;
-                while (std.mem.findPos(u8, bin, at, image.bytes)) |k| : (at = k + 1) n += 1;
+                while (mem.findPos(u8, bin, at, image.bytes)) |k| : (at = k + 1) n += 1;
                 if (n > 0) found += 1;
                 copies += n;
                 bytes += n * image.bytes.len;
             }
             if (found == 0) continue;
-            std.debug.print("  {s:<26} {d:>3} of {d:>3} arrays, {d:>3} copies, {d:>7} bytes\n", .{
+            debug.print("  {s:<26} {d:>3} of {d:>3} arrays, {d:>3} copies, {d:>7} bytes\n", .{
                 file, found, arrays, copies, bytes,
             });
             total += bytes;
         }
-        std.debug.print("  {s:<26} {d:>7} bytes\n", .{ "total", total });
+        debug.print("  {s:<26} {d:>7} bytes\n", .{ "total", total });
     }
     return 0;
 }
 
-fn multiByte(gpa: std.mem.Allocator, io: Io, src: sources.MultiByte) ![]const u8 {
+fn multiByte(gpa: mem.Allocator, io: Io, src: sources.MultiByte) ![]const u8 {
     const entries = try index.parse(gpa, try readVendor(gpa, io, src.file), .whatwg);
     var out: Io.Writer.Allocating = .init(gpa);
     try layouts.emit(&out.writer, gpa, src, entries);

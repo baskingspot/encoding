@@ -18,7 +18,9 @@
 //! first few of each kind.
 
 const std = @import("std");
+const debug = std.debug;
 const Io = std.Io;
+const mem = std.mem;
 
 const encoding = @import("encoding");
 const Encoding = encoding.Encoding;
@@ -59,7 +61,7 @@ fn run(requests: []const Request) ![]Response {
         try batch.appendSlice(gpa, &.{ @backingInt(r.op), r.flags, @intCast(name.len) });
         try batch.appendSlice(gpa, name);
         var len: [4]u8 = undefined;
-        std.mem.writeInt(u32, &len, @intCast(r.input.len), .little);
+        mem.writeInt(u32, &len, @intCast(r.input.len), .little);
         try batch.appendSlice(gpa, &len);
         try batch.appendSlice(gpa, r.input);
     }
@@ -76,17 +78,17 @@ fn run(requests: []const Request) ![]Response {
     const out = try scratch.alloc(Response, requests.len);
     var at: usize = 0;
     for (out) |*resp| {
-        const len = std.mem.readInt(u32, bytes[at..][0..4], .little);
+        const len = mem.readInt(u32, bytes[at..][0..4], .little);
         resp.output = bytes[at + 4 ..][0..len];
         at += 4 + len;
-        const n = std.mem.readInt(u32, bytes[at..][0..4], .little);
+        const n = mem.readInt(u32, bytes[at..][0..4], .little);
         at += 4;
         const errors = try scratch.alloc(Event, n);
         for (errors) |*e| {
             e.* = .{
-                .in = std.mem.readInt(u64, bytes[at..][0..8], .little),
-                .out = std.mem.readInt(u64, bytes[at + 8 ..][0..8], .little),
-                .cp = std.mem.readInt(u32, bytes[at + 16 ..][0..4], .little),
+                .in = mem.readInt(u64, bytes[at..][0..8], .little),
+                .out = mem.readInt(u64, bytes[at + 8 ..][0..8], .little),
+                .cp = mem.readInt(u32, bytes[at + 16 ..][0..4], .little),
             };
             at += 20;
         }
@@ -116,7 +118,7 @@ fn ours(r: Request) !Response {
             const Unit = if (op == .encode8) u8 else u16;
             const src = if (Unit == u8) r.input else blk: {
                 const units = try scratch.alloc(u16, r.input.len / 2);
-                for (units, 0..) |*u, i| u.* = std.mem.readInt(u16, r.input[2 * i ..][0..2], .little);
+                for (units, 0..) |*u, i| u.* = mem.readInt(u16, r.input[2 * i ..][0..2], .little);
                 break :blk units;
             };
             var e: encoding.Encoder = .init(r.enc, .{ .mode = if (fatal) .fatal else .html });
@@ -163,14 +165,14 @@ fn compareBatch(requests: []const Request, tally: *Tally) !void {
     for (requests, theirs) |r, t| {
         const mine = try ours(r);
         tally.compared += 1;
-        if (std.mem.eql(u8, mine.output, t.output) and sameEvents(r, mine.events, t.events)) continue;
+        if (mem.eql(u8, mine.output, t.output) and sameEvents(r, mine.events, t.events)) continue;
         tally.mismatches += 1;
         const key = @as(u64, @backingInt(r.enc)) << 16 | @as(u64, @backingInt(r.op)) << 8 | r.flags;
         const gop = try tally.printed.getOrPut(gpa, key);
         if (!gop.found_existing) gop.value_ptr.* = 0;
         gop.value_ptr.* += 1;
         if (gop.value_ptr.* > 3) continue;
-        std.debug.print("MISMATCH {s} {t} flags {d}\n  input  {x}\n  ours   {x} {any}\n  theirs {x} {any}\n", .{
+        debug.print("MISMATCH {s} {t} flags {d}\n  input  {x}\n  ours   {x} {any}\n  theirs {x} {any}\n", .{
             r.enc.name(), r.op, r.flags, r.input, mine.output, mine.events, t.output, t.events,
         });
     }
@@ -192,15 +194,15 @@ fn scalarRuns() ![]Texts {
             try t8.appendSlice(gpa, b[0 .. std.unicode.utf8Encode(cp, &b) catch unreachable]);
         }
         const t16 = try std.unicode.utf8ToUtf16LeAlloc(gpa, t8.items);
-        try list.append(gpa, .{ .utf8 = t8.items, .utf16 = std.mem.sliceAsBytes(t16) });
+        try list.append(gpa, .{ .utf8 = t8.items, .utf16 = mem.sliceAsBytes(t16) });
     }
     return list.items;
 }
 
-fn le16(arena: std.mem.Allocator, units: []const u16) ![]const u8 {
+fn le16(arena: mem.Allocator, units: []const u16) ![]const u8 {
     const out = try arena.dupe(u16, units);
-    for (out) |*u| u.* = std.mem.nativeToLittle(u16, u.*);
-    return std.mem.sliceAsBytes(out);
+    for (out) |*u| u.* = mem.nativeToLittle(u16, u.*);
+    return mem.sliceAsBytes(out);
 }
 
 fn labelInputs() ![][]const u8 {
@@ -216,11 +218,11 @@ fn labelInputs() ![][]const u8 {
         for (e.labels) |l| {
             try list.append(gpa, l);
             try list.append(gpa, try std.ascii.allocUpperString(gpa, l));
-            try list.append(gpa, try std.mem.concat(gpa, u8, &.{ " \t\n\x0c\r", l, "\r\n " }));
-            try list.append(gpa, try std.mem.concat(gpa, u8, &.{ "\x0b", l }));
-            try list.append(gpa, try std.mem.concat(gpa, u8, &.{ l, "\xc2\xa0" }));
+            try list.append(gpa, try mem.concat(gpa, u8, &.{ " \t\n\x0c\r", l, "\r\n " }));
+            try list.append(gpa, try mem.concat(gpa, u8, &.{ "\x0b", l }));
+            try list.append(gpa, try mem.concat(gpa, u8, &.{ l, "\xc2\xa0" }));
             try list.append(gpa, l[0 .. l.len - 1]);
-            try list.append(gpa, try std.mem.concat(gpa, u8, &.{ l, "x" }));
+            try list.append(gpa, try mem.concat(gpa, u8, &.{ l, "x" }));
         }
     };
     for (
@@ -233,7 +235,7 @@ pub fn main(init: std.process.Init) !u8 {
     io = init.io;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     if (args.len < 2) {
-        std.debug.print("usage: oracle-compare ORACLE [--random N] [--seed N] [--encoding NAME]\n", .{});
+        debug.print("usage: oracle-compare ORACLE [--random N] [--seed N] [--encoding NAME]\n", .{});
         return 2;
     }
     oracle_path = args[1];
@@ -242,9 +244,9 @@ pub fn main(init: std.process.Init) !u8 {
     var only: ?Encoding = null;
     var i: usize = 2;
     while (i + 1 < args.len) : (i += 2) {
-        if (std.mem.eql(u8, args[i], "--random")) random = try std.fmt.parseInt(usize, args[i + 1], 10);
-        if (std.mem.eql(u8, args[i], "--seed")) seed = try std.fmt.parseInt(u64, args[i + 1], 10);
-        if (std.mem.eql(u8, args[i], "--encoding")) only = Encoding.forLabel(args[i + 1]) orelse return 2;
+        if (mem.eql(u8, args[i], "--random")) random = try std.fmt.parseInt(usize, args[i + 1], 10);
+        if (mem.eql(u8, args[i], "--seed")) seed = try std.fmt.parseInt(u64, args[i + 1], 10);
+        if (mem.eql(u8, args[i], "--encoding")) only = Encoding.forLabel(args[i + 1]) orelse return 2;
     }
     var prng: std.Random.DefaultPrng = .init(seed);
     const rng = prng.random();
@@ -254,7 +256,7 @@ pub fn main(init: std.process.Init) !u8 {
     const labels = try labelInputs();
     for (labels) |l| try batch.append(gpa, .{ .op = .label, .flags = 0, .enc = .utf_8, .input = l });
     try compareBatch(batch.items, &tally);
-    std.debug.print("labels: {d} compared\n", .{labels.len});
+    debug.print("labels: {d} compared\n", .{labels.len});
 
     const ref: Reference = try .init(gpa);
     const sequences = try props.sequences(gpa);
@@ -264,7 +266,7 @@ pub fn main(init: std.process.Init) !u8 {
         // An encoding outside the standard, such as IBM437, has no label,
         // and encoding_rs does not have it.
         if (Encoding.forLabel(enc.name()) != enc) {
-            std.debug.print("{s}: not in the standard, so not compared\n", .{enc.name()});
+            debug.print("{s}: not in the standard, so not compared\n", .{enc.name()});
             continue;
         }
         const before = tally.compared;
@@ -290,12 +292,12 @@ pub fn main(init: std.process.Init) !u8 {
                 .{ .op = .encode16, .flags = fatal, .enc = enc, .input = t.utf16 });
         };
         try compareBatch(batch.items, &tally);
-        std.debug.print(
+        debug.print(
             "{s}: {d} compared, {d} mismatches\n",
             .{ enc.name(), tally.compared - before, tally.mismatches - mismatches },
         );
     }
-    std.debug.print(
+    debug.print(
         "oracle: {d} comparisons with encoding_rs, {d} mismatches\n",
         .{ tally.compared, tally.mismatches },
     );

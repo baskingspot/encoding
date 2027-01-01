@@ -9,7 +9,8 @@
 //! next item in place; only ISO-2022-JP has state that outlives a sequence.
 
 const std = @import("std");
-const Allocator = std.mem.Allocator;
+const mem = std.mem;
+const Allocator = mem.Allocator;
 
 const Encoding = @import("encoding").Encoding;
 const vendor = @import("vendor");
@@ -480,11 +481,11 @@ fn encodeUtf8(cp: u21) Encoded {
 }
 
 fn decodeUtf16(queue: *Bytes, first: u8, endian: std.lang.Endian) ?u21 {
-    const code_unit = std.mem.readInt(u16, &.{ first, queue.read() orelse return null }, endian);
+    const code_unit = mem.readInt(u16, &.{ first, queue.read() orelse return null }, endian);
     if (inRange(code_unit, 0xD800, 0xDBFF)) {
         const byte1 = queue.read() orelse return null;
         const byte2 = queue.read() orelse return null;
-        const trailing = std.mem.readInt(u16, &.{ byte1, byte2 }, endian);
+        const trailing = mem.readInt(u16, &.{ byte1, byte2 }, endian);
         if (!inRange(trailing, 0xDC00, 0xDFFF)) return queue.restore(2);
         return 0x10000 + (@as(u21, code_unit - 0xD800) << 10) + (trailing - 0xDC00);
     }
@@ -569,7 +570,7 @@ fn sortedCodePoints(arena: Allocator, indexes: []const *const Index) ![]const u2
     for (indexes) |index| for (index.code_points) |code_point| {
         if (code_point) |cp| if (!isAscii(cp)) try all.append(arena, cp);
     };
-    std.mem.sort(u21, all.items, {}, std.sort.asc(u21));
+    mem.sort(u21, all.items, {}, std.sort.asc(u21));
     var len: usize = 0;
     for (all.items) |cp| {
         if (len > 0 and all.items[len - 1] == cp) continue;
@@ -596,12 +597,12 @@ fn firstPointers(arena: Allocator, entries: []const Entry, excluded: u32, exclud
 /// count from it.
 fn parse(arena: Allocator, text: []const u8, first: u32) ![]const Entry {
     var entries: std.ArrayList(Entry) = .empty;
-    var lines = std.mem.splitScalar(u8, text, '\n');
+    var lines = mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
         // The code pages end in a line of U+001A.
         if (line.len == 0 or line[0] == '#' or line[0] == 0x1A) continue;
-        var items = std.mem.splitScalar(u8, line, '\t');
-        const pointer = try std.fmt.parseInt(u32, std.mem.trim(u8, items.first(), " "), 0);
+        var items = mem.splitScalar(u8, line, '\t');
+        const pointer = try std.fmt.parseInt(u32, mem.trim(u8, items.first(), " "), 0);
         const code_point = try std.fmt.parseInt(u21, items.next().?, 0);
         if (pointer >= first) try entries.append(arena, .{ .pointer = pointer - first, .code_point = code_point });
     }
@@ -644,7 +645,7 @@ const single_byte_encodings = [_]Encoding{
 fn indexFile(comptime enc: Encoding) []const u8 {
     // ISO-8859-8-I shares ISO-8859-8's index.
     var name = @tagName(if (enc == .iso_8859_8_i) .iso_8859_8 else enc)[0..].*;
-    std.mem.replaceScalar(u8, &name, '_', '-');
+    mem.replaceScalar(u8, &name, '_', '-');
     return "whatwg-encoding/index-" ++ name ++ ".txt";
 }
 

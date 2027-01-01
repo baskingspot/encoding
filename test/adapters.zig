@@ -1,13 +1,16 @@
 //! The stream adapters, `DecodingReader` and `EncodingWriter`, against one
 //! call of `Decoder` and `Encoder` over the whole input: the same output
 //! however the input arrives and the output is taken, in random pieces
-//! through every way `std.Io.Reader` and `std.Io.Writer` read and write,
+//! through every way `Io.Reader` and `Io.Writer` read and write,
 //! with random buffer sizes on every side, and in fatal mode the same
 //! output before the error and the same error.
 
 const std = @import("std");
-const Reader = std.Io.Reader;
-const Writer = std.Io.Writer;
+const Io = std.Io;
+const Reader = Io.Reader;
+const Writer = Io.Writer;
+const mem = std.mem;
+const Random = std.Random;
 
 const encoding = @import("encoding");
 const Decoder = encoding.Decoder;
@@ -23,14 +26,14 @@ const fail = props.fail;
 const Trickle = struct {
     data: []const u8,
     at: usize = 0,
-    rng: std.Random,
+    rng: Random,
     max: usize,
     fussy: bool,
     /// Whether the last call failed.
     refused: bool = false,
     interface: Reader,
 
-    fn init(data: []const u8, rng: std.Random, buffer: []u8, fussy: bool) Trickle {
+    fn init(data: []const u8, rng: Random, buffer: []u8, fussy: bool) Trickle {
         return .{
             .data = data,
             .rng = rng,
@@ -40,7 +43,7 @@ const Trickle = struct {
         };
     }
 
-    fn stream(r: *Reader, w: *Writer, limit: std.Io.Limit) Reader.StreamError!usize {
+    fn stream(r: *Reader, w: *Writer, limit: Io.Limit) Reader.StreamError!usize {
         const t: *Trickle = @fieldParentPtr("interface", r);
         t.refused = t.fussy and t.rng.uintLessThan(u8, 4) == 0;
         if (t.refused) return error.ReadFailed;
@@ -80,7 +83,7 @@ const Relay = struct {
 /// and refuses it now and then.
 const Fussy = struct {
     out: *Writer,
-    rng: std.Random,
+    rng: Random,
     interface: Writer = .{ .vtable = &.{ .drain = drain }, .buffer = &.{} },
 
     fn drain(w: *Writer, data: []const []const u8, splat: usize) Writer.Error!usize {
@@ -95,13 +98,13 @@ const Fussy = struct {
     }
 };
 
-fn randomBuffer(gpa: std.mem.Allocator, rng: std.Random) ![]u8 {
+fn randomBuffer(gpa: mem.Allocator, rng: Random) ![]u8 {
     const sizes = [_]usize{ 0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 16, 64, 300, 4096 };
     return gpa.alloc(u8, sizes[rng.uintLessThan(usize, sizes.len)]);
 }
 
 /// Random decoder options, as `Decoder` takes them.
-fn decoderOptions(rng: std.Random) Decoder.Options {
+fn decoderOptions(rng: Random) Decoder.Options {
     return .{
         .mode = if (rng.boolean()) .replacement else .fatal,
         .bom = switch (rng.uintLessThan(u8, 3)) {
@@ -118,8 +121,8 @@ fn decoderOptions(rng: std.Random) Decoder.Options {
 /// three bytes of where one call reports it (a byte the decoder reads again
 /// may have come in an earlier read). A read the input fails is made again.
 fn checkReader(
-    gpa: std.mem.Allocator,
-    rng: std.Random,
+    gpa: mem.Allocator,
+    rng: Random,
     enc: Encoding,
     src: []const u8,
     options: Decoder.Options,
@@ -154,7 +157,7 @@ fn checkReader(
                 // A fixed writer fails a write it cannot take whole.
                 const room = 1 + rng.uintLessThan(usize, scratch.len);
                 var fw: Writer = .fixed(scratch[0..room]);
-                const limit: std.Io.Limit = .limited(1 + rng.uintLessThan(usize, room));
+                const limit: Io.Limit = .limited(1 + rng.uintLessThan(usize, room));
                 _ = r.stream(&fw, limit) catch |e| break :blk switch (e) {
                     error.WriteFailed => return fail("stream into a fixed writer failed", .{}),
                     error.ReadFailed, error.EndOfStream => |x| x,
@@ -167,7 +170,7 @@ fn checkReader(
                 const relay_buf = try randomBuffer(gpa, rng);
                 defer gpa.free(relay_buf);
                 var relay: Relay = .init(&sink.writer, relay_buf);
-                const limit: std.Io.Limit = .limited(1 + rng.uintLessThan(usize, 300));
+                const limit: Io.Limit = .limited(1 + rng.uintLessThan(usize, 300));
                 const n = r.stream(&relay.interface, limit) catch |e| break :blk switch (e) {
                     error.WriteFailed => return fail("stream into a relay failed", .{}),
                     error.ReadFailed, error.EndOfStream => |x| x,
@@ -235,7 +238,7 @@ fn checkReader(
     // After an error, what the reader holds is still to be read.
     try got.appendSlice(gpa, r.buffered());
 
-    if (!std.mem.eql(u8, got.items, expected)) {
+    if (!mem.eql(u8, got.items, expected)) {
         return fail("{s} {any}: reader gave {d} bytes, one call {d}\n  reader: {x}\n  one call: {x}", .{
             enc.name(), options, got.items.len, expected.len, got.items, expected,
         });
@@ -257,14 +260,14 @@ fn checkReader(
 }
 
 /// Writes `utf8` to an `EncodingWriter` in random pieces through random
-/// `std.Io.Writer` calls, flushing now and then, ends it, and checks the
+/// `Io.Writer` calls, flushing now and then, ends it, and checks the
 /// bytes against one call of `Encoder` over what was written (with splats
 /// repeated); in fatal mode, the bytes before the first unmappable
 /// character, then `error.WriteFailed` with `unmappable` as one call
 /// reports it.
 fn checkWriter(
-    gpa: std.mem.Allocator,
-    rng: std.Random,
+    gpa: mem.Allocator,
+    rng: Random,
     enc: Encoding,
     utf8: []const u8,
     options: Encoder.Options,
@@ -317,7 +320,7 @@ fn checkWriter(
     const one = whole.encodeFromUtf8(stream.items, want, true);
     if (one.status == .output_full) return fail("{s}: maxLenFromUtf8 too small", .{enc.name()});
     const expected = want[0..one.written];
-    if (!std.mem.eql(u8, sink.written(), expected)) {
+    if (!mem.eql(u8, sink.written(), expected)) {
         return fail("{s} {any}: writer gave {d} bytes, one call {d}\n  writer: {x}\n  one call: {x}", .{
             enc.name(), options, sink.written().len, expected.len, sink.written(), expected,
         });
@@ -339,7 +342,7 @@ fn checkWriter(
 }
 
 /// Random encoder options.
-fn encoderOptions(rng: std.Random) Encoder.Options {
+fn encoderOptions(rng: Random) Encoder.Options {
     return .{ .mode = if (rng.boolean()) .html else .fatal };
 }
 
@@ -372,7 +375,7 @@ test "EncodingWriter: random writes give one call's output" {
 }
 
 /// A writer that takes `len` bytes, some to its buffer, and then fails.
-fn checkFailingOutput(arena: std.mem.Allocator, rng: std.Random, enc: Encoding, utf8: []const u8) Error!void {
+fn checkFailingOutput(arena: mem.Allocator, rng: Random, enc: Encoding, utf8: []const u8) Error!void {
     var whole: Encoder = .init(enc, .{});
     const want = try arena.alloc(u8, whole.maxLenFromUtf8(utf8.len).?);
     const all = want[0..whole.encodeFromUtf8(utf8, want, true).written];
@@ -390,12 +393,12 @@ fn checkFailingOutput(arena: std.mem.Allocator, rng: std.Random, enc: Encoding, 
             const room = 1 + rng.uintLessThan(usize, w.buffer.len - keep);
             const kept = try arena.dupe(u8, w.buffered()[w.end -| keep..]);
             _ = w.writableSliceGreedyPreserve(keep, room) catch |e| break e;
-            if (!std.mem.endsWith(u8, w.buffered(), kept))
+            if (!mem.endsWith(u8, w.buffered(), kept))
                 return fail("{s}: rebase did not preserve {d} bytes", .{ enc.name(), kept.len });
         }
         w.writeAll(piece) catch |e| break e;
     } else ew.end();
-    if (!std.mem.startsWith(u8, all, fixed.buffered()))
+    if (!mem.startsWith(u8, all, fixed.buffered()))
         return fail("{s}: the output is not the start of it", .{enc.name()});
     if (len == all.len) {
         result catch return fail("{s}: failed with room for all {d} bytes", .{ enc.name(), len });
