@@ -216,6 +216,12 @@ decides: on for a generic x86-64 CPU. Dispatch lets a baseline build decode
 single-byte text at 1.49x its own speed without it on an AVX-512 CPU, and
 costs a one-encoding program the kernels of every level above its target's.
 
+After an error, `decodeBody` restarts `utf` if the last run had at least
+four valid bytes. Otherwise `utf8Step` handles the cluster until four
+consecutive valid bytes pass. On Neoverse-V3, random bytes decoded to
+UTF-8 at 0.217 GB/s instead of 0.107 GB/s. A 32-byte ASCII call cost 2 ns
+more (utf8-errors-20270101.md).
+
 ### 4. UTF-16 output is direct
 
 Each family decodes straight to its caller's unit, `u8` or `u16`, from one

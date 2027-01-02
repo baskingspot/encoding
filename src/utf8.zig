@@ -124,9 +124,9 @@ fn decodeBody(comptime Unit: type, src: []const u8, dst: []Unit, last: bool, mod
     var i: usize = 0;
     var o: usize = 0;
     while (i < src.len) {
+        const start = i;
         const room = dst.len - o;
-        // No byte makes more than one unit of either output, so a window
-        // of `room` bytes fits.
+        // Each well-formed byte needs at most one output unit.
         const window = src[i..][0..@min(src.len - i, room)];
         if (Unit == u8) {
             const r = utf.validate.utf8WithErrors(window);
@@ -141,30 +141,34 @@ fn decodeBody(comptime Unit: type, src: []const u8, dst: []Unit, last: bool, mod
             i += if (r.err == .none) window.len else r.count;
             o += r.written;
         }
-        if (i == src.len) break;
-        // An error, or a character the window or the input cuts off.
-        switch (codec.utf8Step(src[i..])) {
-            .scalar => |s| {
-                o += codec.tryPut(Unit, dst, o, s.cp) orelse return .{
-                    .status = .output_full,
-                    .read = i,
-                    .written = o,
-                };
-                i += s.len;
-            },
-            .invalid => |k| {
-                if (mode == .fatal) return .{ .status = .malformed, .read = i + k, .written = o };
-                o += codec.tryPut(Unit, dst, o, codec.replacement_character) orelse
-                    return .{ .status = .output_full, .read = i, .written = o };
-                i += k;
-            },
-            .incomplete => |k| {
-                if (!last) return .{ .status = .input_empty, .read = src.len, .written = o, .held = k };
-                if (mode == .fatal) return .{ .status = .malformed, .read = src.len, .written = o };
-                o += codec.tryPut(Unit, dst, o, codec.replacement_character) orelse
-                    return .{ .status = .output_full, .read = i, .written = o };
-                i = src.len;
-            },
+        // Restart utf after an isolated error. If it stopped early, stay
+        // with the standard's decoder until four clean bytes pass.
+        var clean = i - start;
+        while (i < src.len) {
+            switch (codec.utf8Step(src[i..])) {
+                .scalar => |s| {
+                    o += codec.tryPut(Unit, dst, o, s.cp) orelse
+                        return .{ .status = .output_full, .read = i, .written = o };
+                    i += s.len;
+                    clean += s.len;
+                    if (clean >= 4) break;
+                },
+                .invalid => |k| {
+                    if (mode == .fatal) return .{ .status = .malformed, .read = i + k, .written = o };
+                    o += codec.tryPut(Unit, dst, o, codec.replacement_character) orelse
+                        return .{ .status = .output_full, .read = i, .written = o };
+                    i += k;
+                    if (clean >= 4) break;
+                    clean = 0;
+                },
+                .incomplete => |k| {
+                    if (!last) return .{ .status = .input_empty, .read = src.len, .written = o, .held = k };
+                    if (mode == .fatal) return .{ .status = .malformed, .read = src.len, .written = o };
+                    o += codec.tryPut(Unit, dst, o, codec.replacement_character) orelse
+                        return .{ .status = .output_full, .read = i, .written = o };
+                    i = src.len;
+                },
+            }
         }
     }
     return .{ .status = .input_empty, .read = i, .written = o };
@@ -239,6 +243,37 @@ test "the standard's replacements" {
     var out: [64]u8 = undefined;
     const r = d.decode(u8, "a\xF0\x90\x80b\xE0\x80c\xED\xA0\x80", &out, true, .replacement);
     try testing.expectEqualStrings("a\u{FFFD}b\u{FFFD}\u{FFFD}c\u{FFFD}\u{FFFD}\u{FFFD}", out[0..r.written]);
+}
+
+test "a cluster of errors ends at a split character with the output exactly full" {
+    const src = "\xFF\xF0\x90\x80!é\x80\xE2\x82";
+    const want = "\u{FFFD}\u{FFFD}!é\u{FFFD}";
+    var d: Decoder = .init(.utf_8);
+    var out: [want.len]u8 = undefined;
+    try testing.expectEqual(
+        DecodeResult{ .status = .input_empty, .read = src.len, .written = want.len },
+        d.decode(u8, src, &out, false, .replacement),
+    );
+    try testing.expectEqualStrings(want, &out);
+    try testing.expectEqual(
+        DecodeResult{ .status = .input_empty, .read = 1, .written = 3 },
+        d.decode(u8, "\xAC", &out, true, .replacement),
+    );
+    try testing.expectEqualStrings("€", out[0..3]);
+}
+
+test "a surrogate pair after consecutive errors needs two free units" {
+    const src = "\xFF\xED\xA0\x80\u{10000}";
+    var d: Decoder = .init(.utf_8);
+    var out: [5]u16 = undefined;
+    const r = d.decode(u16, src, &out, true, .replacement);
+    try testing.expectEqual(DecodeResult{ .status = .output_full, .read = 4, .written = 4 }, r);
+    try testing.expectEqualSlices(u16, &@as([4]u16, @splat(0xFFFD)), out[0..r.written]);
+    try testing.expectEqual(
+        DecodeResult{ .status = .input_empty, .read = 4, .written = 2 },
+        d.decode(u16, src[r.read..], &out, true, .replacement),
+    );
+    try testing.expectEqualSlices(u16, &.{ 0xD800, 0xDC00 }, out[0..2]);
 }
 
 test "a character split across calls" {

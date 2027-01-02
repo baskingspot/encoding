@@ -7,6 +7,7 @@ All notable changes to encoding are recorded here. The format follows
 
 ### Changed
 
+- `decodeToUtf8` and `decodeToUtf16` now replace clusters of invalid UTF-8 sequences faster. A 32-byte ASCII call to `decodeToUtf8` cost 2 ns more on Neoverse-V3.
 - `Detector.feed` now scores long runs of ASCII faster. The guesses and confidence values stay the same.
 - `DecodingReader` can make fewer writes to an unbuffered writer when you supply a reader buffer larger than 255 bytes.
 - `Decoder.decodeToUtf8` now decodes single-byte text faster with small output buffers.
