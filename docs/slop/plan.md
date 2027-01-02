@@ -229,6 +229,11 @@ generic function, and never goes through UTF-8. Single-byte decode to UTF-16
 looks blocks up with SIMD (decision 6); the CJK families go a character at a
 time but for ASCII runs.
 
+ISO-2022-JP handles Roman and half-width katakana runs outside its main
+loop for ASCII and JIS X 0208. Calls inside that loop cost 7.48% on mail
+to UTF-16. On Neoverse-V3, the separate loops raised Roman throughput to
+UTF-8 from 0.102 to 1.381 GB/s (iso-2022-jp-20270101.md).
+
 ### 5. Detection's model: byte-pair scores
 
 A Markov chain over character classes per language group, plus each

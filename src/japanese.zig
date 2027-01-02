@@ -13,7 +13,7 @@
 //! standard's decoder for one sequence. A sequence a call's input cuts
 //! off is held, as the standard holds its leading byte, and finished on
 //! the next call. ISO-2022-JP's decoder is the standard's state machine,
-//! byte by byte, with fast paths for ASCII and for two-byte runs. The
+//! byte by byte, with fast paths for runs in each output state. The
 //! encoders run the same way: a fast loop over ASCII and the characters
 //! the encoding has, and the rest one at a time.
 //!
@@ -472,9 +472,22 @@ pub const Decoder = struct {
                 d.iso.output = true;
                 i += 3;
             };
+            // Keep the rare single-byte runs outside the ASCII/JIS loop.
+            const replayed = d.iso.replay != 0;
+            if (!replayed and (d.iso.state == .roman or d.iso.state == .katakana)) {
+                const width: usize = if (Unit == u8 and d.iso.state == .katakana) 3 else 1;
+                const n = @min(src.len - i, (dst.len - o) / width);
+                const count = isoSingleByteRun(Unit, d.iso.state, src[i..][0..n], dst[o..]);
+                if (count != 0) {
+                    d.iso.output = false;
+                    i += count;
+                    o += count * width;
+                    // Let the loop above take a whole escape after the run.
+                    continue;
+                }
+            }
             // One byte by the standard's algorithm, the state committed
             // only once its output fits.
-            const replayed = d.iso.replay != 0;
             var byte: ?u8 = null;
             if (replayed) {
                 byte = d.iso.replay;
@@ -805,6 +818,24 @@ fn encodeTwoByte(
     }
 }
 
+// The caller limits src to the characters that fit. Leave escapes, errors
+// and the two special Roman bytes to the state machine.
+noinline fn isoSingleByteRun(comptime Unit: type, state: IsoState, src: []const u8, dst: []Unit) usize {
+    if (state == .roman) {
+        for (src, 0..) |b, i| switch (b) {
+            0x0E, 0x0F, 0x1B, 0x5C, 0x7E, 0x80...0xFF => return i,
+            else => dst[i] = b,
+        };
+    } else {
+        var o: usize = 0;
+        for (src, 0..) |b, i| {
+            if (b < 0x21 or b > 0x5F) return i;
+            o += codec.put(Unit, dst, o, 0xFF61 - 0x21 + @as(u21, b));
+        }
+    }
+    return src.len;
+}
+
 /// The units at the start of `src`, bytes or UTF-16 units, in whole
 /// blocks of ASCII with no 0x0E, 0x0F, or 0x1B: what ISO-2022-JP's ASCII
 /// state copies, decoding or encoding.
@@ -948,6 +979,43 @@ test "ISO-2022-JP decoder: its states and escapes" {
         .{ "\x1B$B\x30\x7F", "\u{FFFD}" },
         .{ "\x1B$B\x22\x2F", "\u{FFFD}" },
     });
+}
+
+test "ISO-2022-JP decoder: Roman and katakana runs fit the default evaluation budget" {
+    // A trip through isoStep for each byte exceeds the budget.
+    inline for ("JI", [_]u16{ 'A', 0xFF81 }) |designation, cp| {
+        const out = comptime blk: {
+            var src: [3 + 256]u8 = @splat('A');
+            src[0..3].* = .{ 0x1B, '(', designation };
+            var buf: [256]u16 = undefined;
+            var d: Decoder = .init(.iso_2022_jp);
+            const r = d.decodeIso(u16, &src, &buf, true, .fatal);
+            assert(r.status == .input_empty and r.read == src.len and r.written == buf.len);
+            break :blk buf;
+        };
+        const want: [256]u16 = @splat(cp);
+        try testing.expectEqualSlices(u16, &want, &out);
+    }
+}
+
+test "ISO-2022-JP decoder: single-byte runs between escapes with little output space" {
+    var d: Decoder = .init(.iso_2022_jp);
+    var out: [5]u8 = undefined;
+    // Two escapes without output: report the error but enter katakana.
+    try testing.expectEqual(
+        DecodeResult{ .status = .malformed, .read = 6, .written = 0 },
+        d.decode(u8, "\x1B(J\x1B(I", out[0..0], false, .fatal),
+    );
+    const src = "!_\x1B(Ja\\~";
+    const a = d.decode(u8, src, &out, true, .fatal);
+    try testing.expectEqual(DecodeResult{ .status = .output_full, .read = 1, .written = 3 }, a);
+    try testing.expectEqualStrings("\u{FF61}", out[0..a.written]);
+    const b = d.decode(u8, src[a.read..], &out, true, .fatal);
+    try testing.expectEqual(DecodeResult{ .status = .output_full, .read = 5, .written = 4 }, b);
+    try testing.expectEqualStrings("\u{FF9F}a", out[0..b.written]);
+    const c = d.decode(u8, src[a.read + b.read ..], &out, true, .fatal);
+    try testing.expectEqual(DecodeResult{ .status = .input_empty, .read = 2, .written = 5 }, c);
+    try testing.expectEqualStrings("¥\u{203E}", &out);
 }
 
 test "ISO-2022-JP decoder: an escape's leading byte from an earlier call is replayed" {
