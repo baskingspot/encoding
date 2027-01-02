@@ -243,6 +243,11 @@ the table split into low and high bytes, or else a lane at a time. The
 encoder maps ASCII and the table's two longest runs by arithmetic and
 searches the rest.
 
+For UTF-8 output, each character needs at least one byte. The single-byte
+decoder limits its UTF-16 stage to the space left in the output buffer.
+With 16 bytes of output space, windows-1251 rose from 0.0995 to 0.302 GB/s
+on Neoverse-V3 (single-byte-dst-20270101.md).
+
 The owner accepted, to avoid a scalar path that depends on placement:
 
 - slower encoding of text that is mostly numeric character references, at

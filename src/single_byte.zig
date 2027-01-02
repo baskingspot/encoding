@@ -140,9 +140,10 @@ pub const Decoder = struct {
                 i += a;
                 o += a;
                 if (a != 0) continue;
-                // Up to `stage_len` bytes, whole blocks, to UTF-16, then
-                // to UTF-8, as far as they fit.
-                const n = @min(stage.len, (src.len - i) / block * block);
+                // Each character needs at least one UTF-8 byte. Leave
+                // blocks beyond that limit for the next call.
+                const limit = @min(src.len - i, dst.len - o);
+                const n = @min(stage.len, limit / block * block);
                 var len: usize = 0;
                 while (len < n) : (len += block) {
                     const k = decodeBlock(table, d.planes, src[i + len ..][0..block], stage[len..][0..block], mode);
@@ -613,6 +614,26 @@ test "output_full leaves the character that does not fit" {
     try testing.expectEqual(
         DecodeResult{ .status = .output_full, .read = 1, .written = 1 },
         d.decode(u8, "a\x80", &out, true, .replacement),
+    );
+}
+
+test "a full UTF-8 buffer does not hide a fatal error after a block" {
+    // The first 16 bytes take 17 bytes of UTF-8. Byte 0xAA has no mapping.
+    const src = "\xC1abcdefghijklmno\xAA" ++ @as([32]u8, @splat('x'));
+    var d: Decoder = .init(.windows_1253);
+    var out: [19]u8 = undefined;
+    try testing.expectEqual(
+        DecodeResult{ .status = .output_full, .read = 15, .written = 16 },
+        d.decode(u8, src, out[0..16], true, .fatal),
+    );
+    try testing.expectEqual(
+        DecodeResult{ .status = .malformed, .read = 17, .written = 17 },
+        d.decode(u8, src, out[0..17], true, .fatal),
+    );
+    try testing.expectEqualStrings("\u{391}abcdefghijklmno", out[0..17]);
+    try testing.expectEqual(
+        DecodeResult{ .status = .output_full, .read = 16, .written = 17 },
+        d.decode(u8, src, &out, true, .replacement),
     );
 }
 
