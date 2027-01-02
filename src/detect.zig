@@ -210,7 +210,7 @@ pub fn DetectorWith(comptime tables: type) type {
             var i: usize = 0;
             while (i < chunk.len) {
                 if (prev < classes.gap and chunk[i] < 0x80) {
-                    const j = nextNonAscii(chunk, i);
+                    const j = nextNonAscii(u8, chunk, i);
                     if (j > i) prev = classes.asciiClass(chunk[j - 1], classes.space);
                     i = j;
                     if (i == chunk.len) break;
@@ -281,7 +281,11 @@ pub fn DetectorWith(comptime tables: type) type {
                 const u = units[k];
                 const c = classes.cjkClass(u, prev);
                 if (classes.free(@backingInt(prev), @backingInt(c))) {
-                    prev = c;
+                    // After a gap, the first letter still has a cost.
+                    // Otherwise only the last ASCII class matters.
+                    if (c == .gap) continue;
+                    k = nextNonAscii(u16, units, k) - 1;
+                    prev = @fromBackingInt(classes.asciiClass(@intCast(units[k]), classes.space));
                     continue;
                 }
                 const pair = @as(usize, @backingInt(prev)) * Cjk.count + @backingInt(c);
@@ -567,10 +571,10 @@ const tld_languages = [_][2][]const u8{
     .{ "vn", "vi" },      .{ "ye", "ar" },
 };
 
-/// The index of the first byte outside ASCII at or after `i`, or
-/// `s.len`.
-fn nextNonAscii(s: []const u8, start: usize) usize {
-    const V = @Vector(16, u8);
+/// The index of the first byte or UTF-16 unit outside ASCII at or after
+/// `start`, or `s.len`.
+fn nextNonAscii(comptime Unit: type, s: []const Unit, start: usize) usize {
+    const V = @Vector(16, Unit);
     var i = start;
     while (i + 16 <= s.len) : (i += 16) {
         const v: V = s[i..][0..16].*;
@@ -631,6 +635,43 @@ test "a sentence or two in each family's encodings" {
             print("{s}: {s} {d}\n", .{ case[0].name(), g.encoding.name(), g.confidence });
             return err;
         };
+    }
+}
+
+test "CJK scoring of one ASCII block fits the default evaluation budget" {
+    // The decoder hands the scorer up to 256 UTF-16 units at a time.
+    const last = comptime blk: {
+        var d: Detector = .init();
+        const units: [256]u16 = @splat('a');
+        d.scoreCjk(0, &units);
+        break :blk d.prev[0];
+    };
+    try testing.expectEqual(Cjk.letter, last);
+}
+
+test "CJK scores keep the gap before an ASCII run and the final class after it" {
+    var gap: Detector = .init();
+    gap.scoreCjk(0, &.{ 'あ', '.' });
+    try testing.expectEqual(Cjk.gap, gap.prev[0]);
+    var letter = gap;
+    letter.scoreCjk(0, &.{ '!', 'A' });
+    const first = default_tables.single_byte.len;
+    try testing.expect(letter.costs[first] > gap.costs[first]);
+
+    // Move the next Han character through every vector lane and the tail.
+    for ([_]u16{ 'Z', ' ' }) |last| {
+        var want = letter;
+        want.scoreCjk(0, &.{ last, '漢', ' ' });
+        for (3..48) |k| {
+            var units: [49]u16 = @splat(' ');
+            units[0..2].* = .{ '!', 'A' };
+            units[k - 1] = last;
+            units[k] = '漢';
+            var got = gap;
+            got.scoreCjk(0, &units);
+            try testing.expectEqualSlices(u64, &want.costs, &got.costs);
+            try testing.expectEqual(Cjk.gap, got.prev[0]);
+        }
     }
 }
 

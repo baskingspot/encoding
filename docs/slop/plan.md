@@ -232,6 +232,10 @@ most-favorable-language merge by 2.4 (detect-20261103.md). 512 listed CJK
 characters and 48 classes per group make the tables 32.3 KB; twice as many
 characters and 64 classes gained 0.2 points at 16 bytes for 11.9 KB.
 
+The CJK models skip free ASCII runs in blocks of 16 UTF-16 units. The
+first letter after a gap still counts. On Neoverse-V3, ASCII HTML rose
+from 0.148 to 0.767 GB/s. The Japanese paragraph lost 1.33% (detect-ascii-20270101.md).
+
 The owner decided: windows-1252 keeps the lowest prior, since it is the
 commonest unlabeled encoding; the trained tables are statistics, not a
 derivative of the CC BY-SA corpus, which THIRD_PARTY.md attributes. The
