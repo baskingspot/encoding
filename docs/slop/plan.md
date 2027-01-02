@@ -105,6 +105,9 @@ The owner decided:
 - `DecodingReader` asks the destination writer for room for any character,
   four bytes, or the limit if that is fewer: asking for one cost 13-21% on
   UTF-8 (io-20261103.md). A fixed writer with less left fails `stream`.
+  For an unbuffered writer, `DecodingReader` uses the caller's empty buffer
+  if it exceeds 255 bytes. The 255-byte spill still handles smaller buffers
+  and delimiter probes with unread data (reader-buffer-20270101.md).
 - `EncodingWriter.end` does not flush the writer under it.
 - No UTF-16 adapters until someone asks: std.Io is bytes.
 - `DetectorWith(tables)` is public, for the scoring harness, while the API

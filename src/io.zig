@@ -28,10 +28,11 @@ const coder = @import("coder.zig");
 /// A `std.Io.Reader`, `interface`, of UTF-8 decoded with a decoder of type
 /// `D` (`Decoder` or a `DecoderFor`) from the bytes `input` reads. Any
 /// buffer works, even an empty one; `input` needs a buffer of at least one
-/// byte. A `stream` call (as `streamRemaining` makes) decodes straight into
-/// the writer's buffer, draining it until four bytes are free, or as many
-/// as the limit if that is fewer, so a `Writer.fixed` with less left fails
-/// it with `error.WriteFailed`; reading into a slice takes any length.
+/// byte. A `stream` call decodes straight into a buffered writer. It requests
+/// four free bytes or fewer if the limit or writer capacity is smaller.
+/// A `Writer.fixed` with less space left fails with `error.WriteFailed`.
+/// For an unbuffered writer, a reader buffer larger than 255 bytes allows
+/// larger writes. Reads into a slice accept any length.
 ///
 /// In fatal mode, the output before the first malformed sequence is read
 /// and then reads fail with `error.ReadFailed` and `malformed` set. A read
@@ -51,11 +52,8 @@ pub fn DecodingReader(comptime D: type) type {
         /// decoder held bytes it reads again.
         malformed: ?u64,
         phase: Phase,
-        /// Output decoded but not given out, which goes out first next time:
-        /// the rest of a character that did not fit the caller's space, or
-        /// what an unbuffered writer has yet to take. Such a writer gets it
-        /// in one write, often a system call, so it is as long as
-        /// `spill_len` counts (docs/slop/results/fixes-20261225.md).
+        /// The rest of a character or a batch for an unbuffered writer
+        /// when the reader buffer is too small or still holds unread data.
         spill: [255]u8,
         spill_len: u8,
 
@@ -84,8 +82,16 @@ pub fn DecodingReader(comptime D: type) type {
             const self: *Self = @alignCast(@fieldParentPtr("interface", r));
             if (limit == .nothing) return 0;
             if (w.buffer.len == 0) {
-                // Through `spill`, so that what `w` does not take is still
-                // there for the next call.
+                // A delimiter probe calls this with a full reader buffer.
+                // Otherwise keep the unwritten suffix there after a short
+                // write or an error. Reader.stream serves it first next time.
+                if (self.spill_len == 0 and r.buffer.len > self.spill.len and r.bufferedLen() == 0) {
+                    r.end = try self.decodeSome(r.buffer);
+                    r.seek = 0;
+                    const n = try w.write(limit.sliceConst(r.buffered()));
+                    r.toss(n);
+                    return n;
+                }
                 if (self.spill_len == 0) self.spill_len = @intCast(try self.decodeSome(&self.spill));
                 const n = try w.write(limit.sliceConst(self.spill[0..self.spill_len]));
                 self.dropSpill(n);
@@ -302,22 +308,73 @@ test "DecodingReader: a sequence cut off at the end, into an unbuffered writer" 
     try testing.expectEqualStrings("x\u{FFFD}", fw.buffered());
 }
 
-/// A writer with no buffer, passing everything to `out`.
+/// A writer with no buffer that passes up to `limit` bytes per write to `out`.
 const Unbuffered = struct {
     out: *Writer,
+    limit: Limit = .unlimited,
+    writes: usize = 0,
     writer: Writer = .{ .vtable = &.{ .drain = drain }, .buffer = &.{} },
 
     fn drain(w: *Writer, data: []const []const u8, splat: usize) Writer.Error!usize {
         const u: *Unbuffered = @fieldParentPtr("writer", w);
-        var n: usize = 0;
-        for (data[0 .. data.len - 1]) |d| {
-            try u.out.writeAll(d);
-            n += d.len;
-        }
-        for (0..splat) |_| try u.out.writeAll(data[data.len - 1]);
-        return n + data[data.len - 1].len * splat;
+        u.writes += 1;
+        return u.out.writeSplatHeaderLimit(&.{}, data, splat, u.limit);
     }
 };
+
+test "DecodingReader: an unbuffered writer gets the larger of the reader buffer and spill" {
+    const src: [64 * 1024]u8 = @splat('a');
+    var buf: [4096]u8 = undefined;
+    for ([_]usize{ 4096, 256, 255, 1, 0 }, [_]usize{ 16, 256, 258, 258, 258 }) |size, writes| {
+        var input: Reader = .fixed(&src);
+        var dr: DecodingReader(Decoder) = .init(&input, .init(.utf_8, .{}), buf[0..size]);
+        var sink: Writer.Discarding = .init(&.{});
+        var out: Unbuffered = .{ .out = &sink.writer };
+        try testing.expectEqual(src.len, try dr.interface.streamRemaining(&out.writer));
+        try testing.expectEqual(src.len, sink.fullCount());
+        try testing.expectEqual(writes, out.writes);
+    }
+}
+
+test "DecodingReader: short and failed writes keep every byte before a fatal error" {
+    var buf: [4096]u8 = undefined;
+    for ([_]usize{ 0, buf.len }) |size| {
+        var input: Reader = .fixed("a\u{20ac}b\xffc");
+        var dr: DecodingReader(Decoder) = .init(&input, .init(.utf_8, .{ .mode = .fatal }), buf[0..size]);
+        const r = &dr.interface;
+        var bytes: [5]u8 = undefined;
+        var sink: Writer = .fixed(&bytes);
+        var out: Unbuffered = .{ .out = &sink, .limit = .nothing };
+        var failing: Writer = .failing;
+        try testing.expectEqual(0, try r.stream(&failing, .nothing));
+        try testing.expectEqual(0, dr.read);
+        try testing.expectError(error.WriteFailed, r.stream(&failing, .unlimited));
+        try testing.expectEqual(0, try r.stream(&out.writer, .unlimited));
+        out.limit = .limited(2);
+        try testing.expectEqual(2, try r.stream(&out.writer, .unlimited));
+        try testing.expectError(error.WriteFailed, r.stream(&failing, .unlimited));
+        try testing.expectEqual(1, try r.stream(&out.writer, .limited(1)));
+        try testing.expectEqual(2, try r.stream(&out.writer, .unlimited));
+        try testing.expectEqualStrings("a\u{20ac}b", sink.buffered());
+        try testing.expectError(error.ReadFailed, r.stream(&out.writer, .unlimited));
+        try testing.expectEqual(@as(?u64, 6), dr.malformed);
+        try testing.expectEqual(6, dr.read);
+    }
+}
+
+test "DecodingReader: a delimiter probe keeps the full buffer ahead of the spill" {
+    var src: [300]u8 = @splat('a');
+    @memset(src[256..], 'b');
+    var input: Reader = .fixed(&src);
+    var buf: [256]u8 = undefined;
+    var dr: DecodingReader(Decoder) = .init(&input, .init(.utf_8, .{}), &buf);
+    try testing.expectError(error.StreamTooLong, dr.interface.peekDelimiterInclusive('\n'));
+    var bytes: [src.len]u8 = undefined;
+    var sink: Writer = .fixed(&bytes);
+    var out: Unbuffered = .{ .out = &sink };
+    try testing.expectEqual(src.len, try dr.interface.streamRemaining(&out.writer));
+    try testing.expectEqualStrings(&src, sink.buffered());
+}
 
 test "DecodingReader: fatal mode reads up to the error, then fails" {
     var input: Reader = .fixed("ok\xFFno");

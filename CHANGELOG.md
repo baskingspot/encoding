@@ -7,6 +7,7 @@ All notable changes to encoding are recorded here. The format follows
 
 ### Changed
 
+- `DecodingReader` can make fewer writes to an unbuffered writer when you supply a reader buffer larger than 255 bytes.
 - `Decoder.decodeToUtf8` now decodes single-byte text faster with small output buffers.
 - `encodeFromUtf8` and `encodeFromUtf16` now encode Shift_JIS extension characters such as 髙 and 﨑 faster. The output bytes stay the same.
 

@@ -259,7 +259,9 @@ _ = try dr.interface.streamRemaining(&out);
 // out.buffered() is "\u{3042}".
 ```
 
-A `stream` call decodes straight into the writer's buffer, draining it until four bytes are free, or as many as the limit allows. A `Writer.fixed` with less room than that fails the call with `error.WriteFailed`; reading into a slice takes any length. `dr.read` counts the bytes of `input` decoded so far.
+A `stream` call decodes straight into a buffered writer. It requests four free bytes or fewer if the limit or writer capacity is smaller. A `Writer.fixed` with less space left fails with `error.WriteFailed`. Reads into a slice accept any length.
+
+For an unbuffered writer, `DecodingReader` uses the larger of its 255-byte internal buffer and the buffer you supply. A 4 KiB reader buffer can cut the number of writes. `dr.read` counts the bytes of `input` decoded so far, even if the writer accepts only part of the output.
 
 In fatal mode, a read fails with `error.ReadFailed` after the output before the first malformed sequence, and `dr.malformed` holds the offset in the input, up to three bytes later when a read ended inside the sequence and the decoder held bytes it reads again. A read that fails because the input failed leaves `malformed` null. `readSliceShort`, `readVec`, and `discard` lose the bytes they had copied when a read fails. Use `stream` to keep the output before the error.
 
