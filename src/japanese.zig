@@ -525,13 +525,15 @@ inline fn one(b: u21) Bytes {
 fn shiftJisPointer(cp: u21) ?u16 {
     const p = jis0208.encode(cp) orelse return null;
     if (p < 8272 or p > 8835) return p;
-    // index jis0208 without 8272 to 8835: these code points' next
-    // pointers are among IBM's extensions, 10716 to 11103.
-    var q: u16 = 10716;
-    while (q <= 11103) : (q += 1) {
-        if (jis0208.decode(q) == cp) return q;
-    }
-    return null;
+    // Each run has the same order in the NEC and IBM blocks. U+FFE2 at
+    // 8644 takes its earlier pointer, 137. All other gaps are unmapped.
+    const offset: u16 = switch (p) {
+        8272...8631 => 10744 - 8272, // Kanji.
+        8634...8643 => 10716 - 8634, // Lowercase Roman numerals.
+        8645...8647 => 10737 - 8645, // Fullwidth symbols.
+        else => return null,
+    };
+    return p + offset;
 }
 
 /// The Shift_JIS encoder on a code point.
@@ -979,9 +981,22 @@ test "Shift_JIS encoder" {
         .{ "\u{FF61}\u{FF9F}", "\xA1\xDF" },
         .{ "\u{2212}\u{FF0D}\u{2252}", "\x81\x7C\x81\x7C\x81\xE0" },
         // NEC's selection of IBM's extensions encodes as IBM's.
-        .{ "\u{7E8A}", "\xFA\x5C" },
+        .{ "\u{7E8A}\u{9ED1}", "\xFA\x5C\xFC\x4B" },
+        .{ "\u{2170}\u{2179}", "\xFA\x40\xFA\x49" },
+        .{ "\u{FFE2}\u{FFE4}\u{FF07}\u{FF02}", "\x81\xCA\xFA\x55\xFA\x56\xFA\x57" },
         .{ "\u{E000}\u{02D8}", "&#57344;&#728;" },
     });
+}
+
+test "Shift_JIS extension kanji fit the default evaluation budget" {
+    // A scan of the IBM block exceeds the budget on the third lookup.
+    const pointers = comptime [_]?u16{
+        shiftJisPointer('髙'),
+        shiftJisPointer('﨑'),
+        shiftJisPointer('濵'),
+        shiftJisPointer('黑'),
+    };
+    try testing.expectEqualSlices(?u16, &.{ 11091, 10828, 10917, 11103 }, &pointers);
 }
 
 test "EUC-JP encoder" {

@@ -5,6 +5,10 @@ All notable changes to encoding are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `encodeFromUtf8` and `encodeFromUtf16` now encode Shift_JIS extension characters such as 髙 and 﨑 faster. The output bytes stay the same.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added

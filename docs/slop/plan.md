@@ -194,6 +194,11 @@ takes gb18030 from 54,316 to 33,590 bytes at 0.87-0.90x the speed, still
 (cjk-tables-20261102.md). The owner kept it for gb18030. Reading the run word
 on every lookup cost 12-15%, so only code points outside the run read it.
 
+Shift_JIS excludes jis0208 pointers 8272 to 8835. Three constant offsets
+map the 373 affected characters to IBM pointers without a scan or a second
+table. This raises throughput on a list of names with extension kanji from
+0.243 to 0.577 GB/s on Neoverse-V3 (shift-jis-20270101.md).
+
 The owner decided against a reverse table for the single-byte encodings
 whose letters lie scattered (ISO-8859-2 and the like): up to 64 KiB each.
 
